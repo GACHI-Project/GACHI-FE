@@ -46,12 +46,12 @@ const elements = (tree, type) => {
   return [...(tree.type === type ? [tree] : []), ...elements(tree.props?.children, type)];
 };
 
-const registerHarness = (exportName = 'isChildComplete', query = { data: [] }, schoolApi = {}) => {
+const pickerHarness = (exportName, query = { data: [] }, schoolApi = {}) => {
   const queries = queryRuntime({ school: schoolApi });
   cleanups.add(queries.dispose);
   const jsx = (type, props) => ({ type, props });
   const runner = hookHarness(
-    'app/(auth)/register/child.tsx',
+    `src/components/child/${exportName}.tsx`,
     {
       'react/jsx-runtime': { jsx, jsxs: jsx },
       'react-native': {
@@ -64,33 +64,97 @@ const registerHarness = (exportName = 'isChildComplete', query = { data: [] }, s
       },
       '@expo/vector-icons': {},
       'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
-      '../../../src/api/school': schoolApi,
-      '../../../src/components/common/Button': {},
-      '../../../src/components/common/StepHeader': {},
-      '../../../src/constants/child': {},
-      '../../../src/constants/colors': { default: { text: {}, primary: {}, gray: {} } },
-      '../../../src/query/hooks': {
+      '../../api/school': schoolApi,
+      '../../constants/colors': { default: { text: {}, primary: {}, gray: {} } },
+      '../../query/hooks': {
         useDebouncedValue: (value) => value,
         useServerQuery: typeof query === 'function' ? query : () => query,
       },
-      '../../../src/query/schools': queries.load('src/query/schools.ts'),
-      '../../../src/store/registerStore': {},
-      '../../../src/styles/register/child': { default: {} },
-      '../../../src/styles/register/childCard': { default: {} },
+      '../../query/schools': queries.load('src/query/schools.ts'),
+      './childCardStyles': { default: {} },
     },
     {},
-    exportName
+    exportName,
+    ['src/hooks/child/useChildSchool.ts']
   );
   cleanups.add(runner.unmount);
   return runner;
 };
+
+test('registration requires all child drafts to be complete and stores the existing payload shape', () => {
+  const { runtime } = setup();
+  const drafts = [];
+  const destinations = [];
+  const jsx = (type, props) => ({ type, props });
+  const runner = hookHarness('app/(auth)/register/child.tsx', {
+    'react/jsx-runtime': { jsx, jsxs: jsx },
+    '@expo/vector-icons': {},
+    'expo-router': { router: { push: (path) => destinations.push(path) } },
+    'react-i18next': {
+      useTranslation: () => ({ t: (key, options) => (options ? ['First', 'Second'] : key) }),
+    },
+    'react-native': {
+      View: 'View',
+      Text: 'Text',
+      ScrollView: 'ScrollView',
+      TouchableOpacity: 'Button',
+    },
+    '../../../src/components/child/ChildCard': { ChildCard: 'ChildCard' },
+    '../../../src/components/common/Button': { PrimaryButton: 'PrimaryButton' },
+    '../../../src/components/common/StepHeader': { default: 'StepHeader' },
+    '../../../src/constants/colors': runtime.load('src/constants/colors.ts'),
+    '../../../src/store/registerStore': {
+      useRegisterStore: (select) => select({ setChildren: (value) => drafts.push(value) }),
+    },
+    '../../../src/styles/register/child': { default: {} },
+    '../../../src/utils/child': runtime.load('src/utils/child.ts'),
+    '../../../src/validation/child': runtime.load('src/validation/child.ts'),
+  });
+  cleanups.add(runner.unmount);
+  const cards = () => elements(runner.result, 'ChildCard');
+  const next = () => elements(runner.result, 'PrimaryButton')[0].props;
+  runner.render();
+  assert.equal(next().disabled, true);
+  cards()[0].props.onUpdate({ name: '  ', selectedSchool: school(), grade: 2, className: '3' });
+  runner.render();
+  assert.equal(next().disabled, true);
+  cards()[0].props.onUpdate({ name: 'Child' });
+  runner.render();
+  assert.equal(next().disabled, false);
+  elements(runner.result, 'Button')[0].props.onPress();
+  runner.render();
+  assert.equal(cards().length, 2);
+  assert.equal(cards()[0].props.onDelete, undefined);
+  assert.equal(typeof cards()[1].props.onDelete, 'function');
+  assert.equal(next().disabled, true);
+  cards()[1].props.onDelete();
+  runner.render();
+  assert.equal(next().disabled, false);
+  next().onPress();
+  assert.deepEqual(
+    drafts.map((draft) => Array.from(draft, (value) => ({ ...value }))),
+    [
+      [
+        {
+          name: 'Child',
+          schoolName: 'Same-name school',
+          schoolCode: 'S1',
+          officeCode: 'O1',
+          grade: 2,
+          colorCode: '#FF6B6B',
+          className: '3',
+        },
+      ],
+    ]
+  );
+  assert.deepEqual(destinations, ['/(auth)/register/notification']);
+});
 
 const editSheet = (runtime, initialChild = child(), isNew = false, handlers = {}) => {
   const saved = [];
   const deleted = [];
   const closed = [];
   const alerts = [];
-  const validation = registerHarness();
   const { toChildInfo } = runtime.load('src/utils/child.ts');
   const props = {
     visible: true,
@@ -138,10 +202,8 @@ const editSheet = (runtime, initialChild = child(), isNew = false, handlers = {}
       'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
       'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
       '../common/ConfirmModal': { default: 'ConfirmModal' },
-      '../../../app/(auth)/register/child': {
-        ChildCard: 'ChildCard',
-        isChildComplete: (value) => validation.render(value),
-      },
+      '../child/ChildCard': { ChildCard: 'ChildCard' },
+      '../../validation/child': runtime.load('src/validation/child.ts'),
       '../../constants/colors': runtime.load('src/constants/colors.ts'),
       '../../constants/fonts': runtime.load('src/constants/fonts.ts'),
       '../../constants/layout': runtime.load('src/constants/layout.ts'),
@@ -241,7 +303,7 @@ test('address lookup uses the maximum supported size and matches both school cod
   await screen.runner.flush();
   assert.equal(screen.card().child.selectedSchool.roadAddress, 'Right address');
   assert.equal(screen.card().child.selectedSchool.schoolName, 'Same-name school');
-  const picker = registerHarness('SchoolPicker');
+  const picker = pickerHarness('SchoolPicker');
   picker.render({ ...screen.card().child, onUpdate: () => {} });
   assert.ok(
     elements(picker.result, 'Text').some((text) => text.props.children === 'Right address')
@@ -415,7 +477,7 @@ test('the profile prefetches school data before opening the sheet without blocki
   assert.equal(sheet.card().child.selectedSchool.roadAddress, 'Prefetched address');
   const { serverOptions } = runtime.load('src/query/options.ts');
   let view;
-  const picker = registerHarness(
+  const picker = pickerHarness(
     'ClassPicker',
     (domain, params, fetch, options) => {
       const next = { ...serverOptions(runtime.scope(), domain, params, fetch), ...options };
@@ -465,8 +527,8 @@ test('prefetch failure does not block editing or saving the known child details'
 });
 
 test('the saved class remains visible while its list is loading and is retained after loading', () => {
-  const query = { isLoading: true, isSuccess: false, data: undefined };
-  const picker = registerHarness('ClassPicker', query);
+  const query = { isLoading: true, isSuccess: false, fetchStatus: 'fetching', data: undefined };
+  const picker = pickerHarness('ClassPicker', query);
   const updates = [];
   const props = {
     selectedSchool: school(),
@@ -480,6 +542,7 @@ test('the saved class remains visible while its list is loading and is retained 
   assert.equal(updates.length, 0);
   query.isLoading = false;
   query.isSuccess = true;
+  query.fetchStatus = 'idle';
   query.data = [
     { academicYear: '2026', className: '3' },
     { academicYear: '2026', className: '4' },
@@ -697,7 +760,6 @@ const profileScreen = (runtime, write) => {
     '../../src/components/common/ConfirmModal': { default: 'ConfirmModal' },
     '../../src/components/common/Header': { default: 'Header' },
     '../../src/components/profile/ChildEditSheet': { default: 'ChildEditSheet' },
-    '../../src/constants/child': runtime.load('src/constants/child.ts'),
     '../../src/constants/colors': runtime.load('src/constants/colors.ts'),
     '../../src/styles/profile/profile': { default: {} },
     '../../src/hooks/profile/useProfileData': {

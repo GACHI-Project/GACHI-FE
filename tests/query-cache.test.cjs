@@ -1017,6 +1017,7 @@ test('notification settings follow later server changes after a completed write'
         updateChild: api.request,
         deleteChild: api.request,
       },
+      '../../utils/child': r.load('src/utils/child.ts'),
       '../../query/hooks': {
         useApiMutation: (fn, domains) => {
           const hook = mutationHook(r);
@@ -1035,9 +1036,36 @@ test('notification settings follow later server changes after a completed write'
     runner.render();
     const pending =
       action === 'save'
-        ? runner.result.saveChild({ id: '1', name: 'New name' }, false)
+        ? runner.result.saveChild(
+            {
+              id: '1',
+              name: 'New name',
+              selectedSchool: { schoolName: 'Existing school', schoolCode: 'S1', officeCode: 'O1' },
+              schoolQuery: '',
+              grade: 2,
+              calendarColor: '#2BAEE0',
+              className: '3',
+            },
+            false
+          )
         : runner.result.removeChild('1');
     await r.flush();
+    if (action === 'save') {
+      const [id, payload] = api.calls[0].args;
+      assert.equal(id, 1);
+      assert.deepEqual(
+        { ...payload },
+        {
+          name: 'New name',
+          schoolName: 'Existing school',
+          schoolCode: 'S1',
+          officeCode: 'O1',
+          grade: 2,
+          colorCode: '#2BAEE0',
+          className: '3',
+        }
+      );
+    }
     api.calls[0].resolve();
     await pending;
     assert.equal(r.client.getQueryState(taskKey).isInvalidated, true);

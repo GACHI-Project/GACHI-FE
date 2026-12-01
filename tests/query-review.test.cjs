@@ -288,6 +288,21 @@ test('manual class names survive pending and failed refetches until a successful
   assert.equal(elements(runner.result, 'ActivityIndicator').length, 1);
   assert.ok(elements(runner.result, 'Text').some((text) => text.props.children === '3'));
 
+  query.fetchStatus = 'paused';
+  runner.render(props);
+  assert.equal(updates.length, 0);
+  assert.equal(elements(runner.result, 'ActivityIndicator').length, 0);
+  assert.ok(elements(runner.result, 'Text').some((text) => text.props.children === '3'));
+  assert.ok(
+    elements(runner.result, 'Text').some(
+      (text) => text.props.children === 'common.waitingConnection'
+    )
+  );
+  const cachedChoices = elements(runner.result, 'TouchableOpacity');
+  assert.equal(cachedChoices.length, 2);
+  cachedChoices[0].props.onPress();
+  assert.equal(updates.pop().className, '1');
+
   query.isError = true;
   query.isSuccess = false;
   query.fetchStatus = 'idle';

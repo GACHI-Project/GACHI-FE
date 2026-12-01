@@ -198,6 +198,12 @@ const cardStyles = StyleSheet.create({
   classPickerPlaceholder: {
     height: 20,
   },
+  classConnectionMessage: {
+    flexShrink: 1,
+    fontSize: 13,
+    fontFamily: fonts.medium,
+    color: colors.text.secondary,
+  },
   classLoadingRow: {
     flexDirection: 'row',
     alignItems: 'center',

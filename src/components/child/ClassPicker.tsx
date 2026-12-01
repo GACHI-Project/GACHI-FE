@@ -22,12 +22,8 @@ interface ClassPickerProps {
 
 export const ClassPicker = ({ selectedSchool, grade, className, onUpdate }: ClassPickerProps) => {
   const { t } = useTranslation();
-  const { classes, isLoading, showButtons, showInput } = useChildSchoolClasses(
-    selectedSchool,
-    grade,
-    className,
-    onUpdate
-  );
+  const { classes, isLoading, isWaitingForConnection, showButtons, showInput, showCurrentClass } =
+    useChildSchoolClasses(selectedSchool, grade, className, onUpdate);
 
   return (
     <View style={cardStyles.section}>
@@ -35,9 +31,9 @@ export const ClassPicker = ({ selectedSchool, grade, className, onUpdate }: Clas
       {!isLoading && (!selectedSchool || grade === null) && (
         <View style={cardStyles.classPickerPlaceholder} />
       )}
-      {isLoading && (
+      {(isLoading || isWaitingForConnection) && (
         <View style={cardStyles.classLoadingRow}>
-          {className ? (
+          {showCurrentClass && className ? (
             <View
               style={[
                 cardStyles.gradeButton,
@@ -48,7 +44,12 @@ export const ClassPicker = ({ selectedSchool, grade, className, onUpdate }: Clas
               <Text style={[cardStyles.gradeText, cardStyles.gradeTextSelected]}>{className}</Text>
             </View>
           ) : null}
-          <ActivityIndicator size="small" color={colors.primary[400]} />
+          {isLoading && <ActivityIndicator size="small" color={colors.primary[400]} />}
+          {isWaitingForConnection && (
+            <Text style={cardStyles.classConnectionMessage} accessibilityLiveRegion="polite">
+              {t('common.waitingConnection')}
+            </Text>
+          )}
         </View>
       )}
       {showButtons && (

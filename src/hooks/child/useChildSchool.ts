@@ -38,7 +38,8 @@ export const useChildSchoolClasses = (
     className && hasClasses && !classes.some((item) => item.className === className)
       ? className
       : null;
-  const isRefreshingSelection = missingClassName && fetchStatus !== 'idle' && !isError;
+  const isWaitingForConnection = fetchStatus === 'paused';
+  const isRefreshingSelection = !!missingClassName && fetchStatus === 'fetching' && !isError;
   const isLoading = classQuery.isLoading || isRefreshingSelection;
   useEffect(() => {
     if (isSuccess && fetchStatus === 'idle' && missingClassName) {
@@ -46,8 +47,15 @@ export const useChildSchoolClasses = (
     }
   }, [isSuccess, fetchStatus, missingClassName, onUpdate]);
 
-  const showButtons = !isLoading && !isError && hasClasses;
-  const showInput = !isLoading && !!selectedSchool && grade !== null && (isError || !hasClasses);
+  const showButtons = !isLoading && hasClasses && (!isError || isWaitingForConnection);
+  const showInput = !isLoading && !showButtons && !!selectedSchool && grade !== null;
 
-  return { classes, isLoading, showButtons, showInput };
+  return {
+    classes,
+    isLoading,
+    isWaitingForConnection,
+    showButtons,
+    showInput,
+    showCurrentClass: isLoading || (isWaitingForConnection && !!missingClassName),
+  };
 };

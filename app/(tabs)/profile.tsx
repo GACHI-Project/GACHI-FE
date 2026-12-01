@@ -6,7 +6,6 @@ import { useTranslation } from 'react-i18next';
 import ConfirmModal from '../../src/components/common/ConfirmModal';
 import { type ChildInfo } from '../../src/types/child';
 import { logout } from '../../src/auth/logout';
-import { CALENDAR_COLORS } from '../../src/constants/child';
 import colors from '../../src/constants/colors';
 import styles from '../../src/styles/profile/profile';
 import Header from '../../src/components/common/Header';
@@ -14,7 +13,7 @@ import ChildEditSheet from '../../src/components/profile/ChildEditSheet';
 import useProfileData from '../../src/hooks/profile/useProfileData';
 import useChildMutations from '../../src/hooks/profile/useChildMutations';
 import { formatYearMonth } from '../../src/utils/date';
-import { toChildInfo } from '../../src/utils/child';
+import { createChild, toChildInfo } from '../../src/utils/child';
 import GoogleIcon from '../../assets/social/google.png';
 import KakaoIcon from '../../assets/social/kakao.png';
 
@@ -128,15 +127,7 @@ const ProfileScreen = () => {
           style={styles.addChildBtn}
           onPress={() => {
             setIsNewChild(true);
-            setEditingChild({
-              id: String(Date.now()),
-              name: '',
-              selectedSchool: null,
-              schoolQuery: '',
-              grade: null,
-              calendarColor: CALENDAR_COLORS[0],
-              className: '',
-            });
+            setEditingChild(createChild(String(Date.now())));
             setSheetVisible(true);
           }}
         >

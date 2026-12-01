@@ -17,7 +17,8 @@ import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import ConfirmModal from '../common/ConfirmModal';
 import { ChildInfo } from '../../types/child';
-import { ChildCard, isChildComplete } from '../../../app/(auth)/register/child';
+import { ChildCard } from '../child/ChildCard';
+import { isChildComplete } from '../../validation/child';
 import colors from '../../constants/colors';
 import fonts from '../../constants/fonts';
 import layout from '../../constants/layout';
@@ -176,11 +177,9 @@ const ChildEditSheet = ({
                     >
                       <ChildCard
                         child={{ ...editingChild, selectedSchool }}
-                        order={editingChild.name}
-                        isDeletable={false}
+                        title={editingChild.name}
                         variant="edit"
                         onUpdate={updateField}
-                        onDelete={() => {}}
                       />
                     </View>
                     <View style={styles.footer}>

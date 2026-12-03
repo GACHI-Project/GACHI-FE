@@ -40,6 +40,14 @@ const setup = (
       },
     });
   }
+  const telemetry = [];
+  const sentry = {
+    getClient: () => ({ getDsn: () => 'test-dsn' }),
+    startInactiveSpan: ({ name, attributes }) => ({
+      end: () => telemetry.push({ name, ...attributes }),
+    }),
+    captureException: (error, { tags }) => telemetry.push({ message: error.message, ...tags }),
+  };
   let options;
   let observer;
   const runner = hookHarness(
@@ -68,6 +76,8 @@ const setup = (
       };
       return {
         axios,
+        '@sentry/react-native': sentry,
+        '../api/errors': { ApiError: Error },
         '@react-navigation/native': { useIsFocused: focused },
         'react-i18next': { useTranslation: () => ({ i18n: { language: 'ko' } }) },
         '@tanstack/react-query': {
@@ -115,15 +125,16 @@ const setup = (
         },
       };
     },
-    {},
+    { performance },
     'default',
-    realHooks ? ['src/query/hooks.ts'] : []
+    ['src/observability/scan.ts', ...(realHooks ? ['src/query/hooks.ts'] : [])]
   );
   cleanups.push(runner.unmount);
   runner.render(input);
   return {
     api,
     runtime,
+    telemetry,
     runner,
     get result() {
       return runner.result;
@@ -1081,4 +1092,49 @@ test('a stopped completion animation cannot start a glow loop after switching do
   const before = animations.length;
   complete.callback({ finished: true });
   assert.equal(animations.length, before);
+});
+
+test('analysis reports a paused OCR attempt once and finishes a successful retry separately', async () => {
+  const screen = setup();
+  await start(screen, { ...paused(), pausedReason: 'OCR_FAILED', totalPages: 5 });
+  screen.runner.render();
+  const retry = screen.result.retry();
+  screen.api.resume.calls[0].resolve({ newsletterId: 1, status: 'PROCESSING' });
+  await waitFor(screen, () => screen.api.status.calls.length === 2);
+  screen.api.status.calls[1].resolve(snapshot('COMPLETED'));
+  await retry;
+  await waitFor(screen, () => screen.result.phase === 'completed');
+  assert.deepEqual(
+    screen.telemetry.map(({ name, outcome, trigger, scan_reason: reason }) =>
+      name ? [outcome, trigger] : reason
+    ),
+    [['paused', undefined], 'ocr_failed', ['success', 'resume']]
+  );
+});
+
+test('leaving during a poll cancels the measurement and ignores a late error', async () => {
+  const screen = setup();
+  await start(screen, snapshot('PROCESSING'));
+  const pending = screen.poll().catch(() => {});
+  await waitFor(screen, () => screen.api.status.calls.length === 2);
+  screen.runner.blur();
+  await screen.runner.flush();
+  screen.api.status.calls[1].reject(new Error('private response payload'));
+  await pending;
+  assert.deepEqual(
+    screen.telemetry.map(({ outcome }) => outcome),
+    ['cancelled']
+  );
+});
+
+test('session invalidation closes a pending analysis measurement once', async () => {
+  const screen = setup();
+  await start(screen, snapshot('PROCESSING'));
+  screen.runtime.session.invalidateSession();
+  await screen.runner.flush();
+  screen.runner.unmount();
+  assert.deepEqual(
+    screen.telemetry.map(({ outcome }) => outcome),
+    ['cancelled']
+  );
 });

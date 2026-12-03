@@ -1,4 +1,4 @@
-import { RefObject, useCallback, useRef, useState } from 'react';
+import { RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import {
@@ -18,9 +18,17 @@ interface Props {
   newsletterId?: number;
   scrollRef?: RefObject<ScrollView | null>;
   scrollY?: number;
+  onContentLayout?: () => void;
+  onContentError?: (cause: unknown) => void;
 }
 
-const FullDocTab = ({ newsletterId, scrollRef, scrollY = 0 }: Props) => {
+const FullDocTab = ({
+  newsletterId,
+  scrollRef,
+  scrollY = 0,
+  onContentLayout,
+  onContentError,
+}: Props) => {
   const { t } = useTranslation();
   const query = useServerQuery(
     'translation',
@@ -59,6 +67,10 @@ const FullDocTab = ({ newsletterId, scrollRef, scrollY = 0 }: Props) => {
     [scrollY, scrollToPage]
   );
 
+  useEffect(() => {
+    if (query.error) onContentError?.(query.error);
+  }, [query.error, onContentError]);
+
   if (newsletterId && !data && !query.error && query.fetchStatus === 'paused')
     return <QueryNotice loading message={t('common.waitingConnection')} />;
   if (loading) return <CenteredMessage loading />;
@@ -77,6 +89,7 @@ const FullDocTab = ({ newsletterId, scrollRef, scrollY = 0 }: Props) => {
         style={styles.pagesContainer}
         onLayout={(e) => {
           containerYRef.current = e.nativeEvent.layout.y;
+          onContentLayout?.();
         }}
       >
         {data.pages.map((page) => (
@@ -110,7 +123,7 @@ const FullDocTab = ({ newsletterId, scrollRef, scrollY = 0 }: Props) => {
   const showTranslation = !!data.translatedText;
 
   return (
-    <View style={styles.container}>
+    <View style={styles.container} onLayout={onContentLayout}>
       {showTranslation && (
         <TextSection label={t('scan.result.fullDoc.translated')} text={data.translatedText!} />
       )}

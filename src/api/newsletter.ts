@@ -1,6 +1,14 @@
+import axios from 'axios';
 import { ApiError, toApiError } from './errors';
 import { apiClient } from './client';
 import { getAuthRequestConfig } from '../auth/session';
+import {
+  reportScanError,
+  startScanMeasurement,
+  type FinishScanMeasurement,
+} from '../observability/scan';
+import { getSessionVersion, isCurrentSession } from '../utils/authSession';
+import { getScanFilesSize } from '../utils/scanFileSize';
 
 export type NewsletterStatus = 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'PAUSED';
 
@@ -48,11 +56,17 @@ const getMimeType = (uri: string) => {
   return 'image/jpeg';
 };
 
+interface NewsletterStartResult extends NewsletterResumeResult {
+  responseReceivedAt: number;
+}
+
 export const uploadNewsletter = async (
   photoUris: string[],
   childId?: number,
   signal?: AbortSignal
-): Promise<{ newsletterId: number; status: NewsletterStatus }> => {
+): Promise<NewsletterStartResult> => {
+  const session = getSessionVersion();
+  let finish: FinishScanMeasurement | undefined;
   try {
     const config = await getAuthConfig();
     const formData = new FormData();
@@ -68,22 +82,37 @@ export const uploadNewsletter = async (
       params.childId = childId;
     }
 
-    const response = await apiClient.post<{
-      result: { newsletterId: number; status: NewsletterStatus };
-    }>('/api/v1/newsletters', formData, {
-      ...config,
-      headers: {
-        ...config.headers,
-        'Content-Type': 'multipart/form-data',
-      },
-      params,
-      timeout: 60000,
-      signal,
+    finish = startScanMeasurement('upload', {
+      pageCount: photoUris.length,
+      inputBytes: getScanFilesSize(photoUris),
     });
+    const response = await apiClient.post<{ result: NewsletterResumeResult }>(
+      '/api/v1/newsletters',
+      formData,
+      {
+        ...config,
+        headers: {
+          ...config.headers,
+          'Content-Type': 'multipart/form-data',
+        },
+        params,
+        timeout: 60000,
+        signal,
+      }
+    );
 
-    return response.data.result;
+    const responseReceivedAt = performance.now();
+    finish('success');
+    return { ...response.data.result, responseReceivedAt };
   } catch (error) {
-    throw wrapError(error);
+    const cause = wrapError(error);
+    const current = finish
+      ? finish(axios.isCancel(cause) ? 'cancelled' : 'failed')
+      : isCurrentSession(session);
+    if (current) {
+      reportScanError('upload', cause);
+    }
+    throw cause;
   }
 };
 
@@ -255,7 +284,7 @@ export interface NewsletterResumeResult {
 export const resumeNewsletter = async (
   newsletterId: number,
   signal?: AbortSignal
-): Promise<NewsletterResumeResult> => {
+): Promise<NewsletterStartResult> => {
   try {
     const config = await getAuthConfig();
     const response = await apiClient.post<{ result: NewsletterResumeResult }>(
@@ -263,7 +292,7 @@ export const resumeNewsletter = async (
       undefined,
       { ...config, signal }
     );
-    return response.data.result;
+    return { ...response.data.result, responseReceivedAt: performance.now() };
   } catch (error) {
     throw wrapError(error);
   }

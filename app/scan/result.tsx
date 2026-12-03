@@ -14,6 +14,7 @@ import SaveBottomSheet from '../../src/components/scan/result/SaveBottomSheet';
 import ScanDocInfo from '../../src/components/scan/result/ScanDocInfo';
 import ScanTabBar, { type Tab } from '../../src/components/scan/result/ScanTabBar';
 import useNewsletterDetail from '../../src/hooks/scan/useNewsletterDetail';
+import useScanResultMeasurement from '../../src/hooks/scan/useScanResultMeasurement';
 import { formatDate } from '../../src/utils/date';
 import colors from '../../src/constants/colors';
 import styles from '../../src/styles/scan/result';
@@ -41,6 +42,7 @@ const ScanResultScreen = () => {
   const scrollRef = useRef<ScrollView>(null);
   const [scrollY, setScrollY] = useState(0);
 
+  const measurement = useScanResultMeasurement(newsletterId);
   const { detail, loading: detailLoading } = useNewsletterDetail(newsletterId);
 
   const handleBack = useCallback(() => {
@@ -80,7 +82,13 @@ const ScanResultScreen = () => {
           />
         </ScrollView>
 
-        <ScanTabBar activeTab={activeTab} onTabChange={setActiveTab} />
+        <ScanTabBar
+          activeTab={activeTab}
+          onTabChange={(tab) => {
+            if (tab !== 'full') measurement.cancel();
+            setActiveTab(tab);
+          }}
+        />
         <View style={styles.tabDivider} />
 
         <ScrollView
@@ -92,7 +100,13 @@ const ScanResultScreen = () => {
           showsVerticalScrollIndicator
         >
           {activeTab === 'full' && (
-            <FullDocTab newsletterId={newsletterId} scrollRef={scrollRef} scrollY={scrollY} />
+            <FullDocTab
+              newsletterId={newsletterId}
+              scrollRef={scrollRef}
+              scrollY={scrollY}
+              onContentLayout={measurement.onContentLayout}
+              onContentError={measurement.onContentError}
+            />
           )}
           {activeTab === 'checklist' && <ChecklistTab newsletterId={newsletterId} />}
           {activeTab === 'aiSummary' && <AISummaryTab newsletterId={newsletterId} />}

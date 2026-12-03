@@ -1,12 +1,58 @@
 import * as ImagePicker from 'expo-image-picker';
-import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { reportScanError, startScanMeasurement } from '../observability/scan';
+import { getScanFilesSize } from './scanFileSize';
+
+const MAX_SIMULTANEOUS_COMPRESSIONS = 2;
+
+const compressImage = async (uri: string): Promise<string> => {
+  const context = ImageManipulator.manipulate(uri);
+  try {
+    const image = await context.resize({ width: 2048 }).renderAsync();
+    try {
+      const result = await image.saveAsync({ compress: 0.85, format: SaveFormat.JPEG });
+      return result.uri;
+    } finally {
+      image.release();
+    }
+  } finally {
+    context.release();
+  }
+};
+
+const compressInBatches = async (uris: string[]): Promise<string[]> => {
+  const batch = uris.slice(0, MAX_SIMULTANEOUS_COMPRESSIONS);
+  if (batch.length === 0) return [];
+
+  // Let both native operations release their images before starting another batch.
+  const results = await Promise.allSettled(batch.map(compressImage));
+  const compressed = results.map((result) => {
+    if (result.status === 'rejected') throw result.reason;
+    return result.value;
+  });
+  return [...compressed, ...(await compressInBatches(uris.slice(batch.length)))];
+};
+
+const compressImages = async (uris: string[], source: 'camera' | 'gallery') => {
+  const inputBytes = getScanFilesSize(uris);
+  const finish = startScanMeasurement('compression', {
+    source,
+    pageCount: uris.length,
+    inputBytes,
+  });
+  try {
+    const compressed = await compressInBatches(uris);
+    finish('success', () => getScanFilesSize(compressed));
+    return compressed;
+  } catch (cause) {
+    if (finish('failed')) reportScanError('compression', cause);
+    throw cause;
+  }
+};
 
 export const compressScanImage = async (uri: string): Promise<string> => {
-  const result = await manipulateAsync(uri, [{ resize: { width: 2048 } }], {
-    compress: 0.85,
-    format: SaveFormat.JPEG,
-  });
-  return result.uri;
+  const [compressed] = await compressImages([uri], 'camera');
+  return compressed;
 };
 
 export type GalleryPickResult =
@@ -30,6 +76,9 @@ export const pickGalleryImages = async (limit: number): Promise<GalleryPickResul
 
   // Android 12 이하는 selectionLimit이 적용되지 않을 수 있어 한 번 더 자름
   const assets = result.assets.slice(0, limit);
-  const uris = await Promise.all(assets.map((asset) => compressScanImage(asset.uri)));
+  const uris = await compressImages(
+    assets.map((asset) => asset.uri),
+    'gallery'
+  );
   return { status: 'picked', uris, truncated: result.assets.length > limit };
 };

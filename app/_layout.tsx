@@ -9,8 +9,11 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import colors from '../src/constants/colors';
 import useSessionEffects from '../src/auth/useSessionEffects';
 import { initI18n } from '../src/i18n';
+import { initScanSentry } from '../src/observability/sentry';
 import QueryProvider from '../src/query/QueryProvider';
 import { refreshUnreadCount } from '../src/utils/unreadCount';
+
+initScanSentry();
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 

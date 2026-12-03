@@ -9,48 +9,42 @@ import {
 import { useSessionScope } from '../../query/hooks';
 import { isCurrentSession } from '../../utils/authSession';
 
-const useScanResultMeasurement = (newsletterId: number | undefined) => {
+const useScanResultMeasurement = (newsletterId: number | undefined, enabled = true) => {
   const focused = useIsFocused();
   const { authenticated, version } = useSessionScope();
   const visit = useMemo(
-    () => ({ newsletterId, version, finish: null as FinishScanMeasurement | null, focused: false }),
-    [newsletterId, version]
+    () =>
+      focused && authenticated && newsletterId && Number.isInteger(newsletterId) && newsletterId > 0
+        ? { version, finish: null as FinishScanMeasurement | null, active: false }
+        : null,
+    [newsletterId, version, focused, authenticated]
   );
 
   useLayoutEffect(() => {
-    if (
-      !focused ||
-      !authenticated ||
-      !visit.newsletterId ||
-      !Number.isInteger(visit.newsletterId) ||
-      visit.newsletterId <= 0 ||
-      !isCurrentSession(visit.version)
-    )
-      return undefined;
+    if (!enabled || !visit || !isCurrentSession(visit.version)) return undefined;
 
-    visit.focused = true;
+    visit.active = true;
     visit.finish ??= startScanMeasurement('result_display');
     return () => {
-      visit.focused = false;
+      visit.active = false;
       // A replay of the layout effect should reuse the original measurement.
       void Promise.resolve().then(() => {
-        if (!visit.focused) visit.finish?.('cancelled');
+        if (!visit.active) visit.finish?.('cancelled');
       });
     };
-  }, [authenticated, focused, visit]);
+  }, [enabled, visit]);
 
   return {
     onContentLayout: useCallback(() => {
-      if (visit.focused) visit.finish?.('success');
+      if (visit?.active) visit.finish?.('success');
     }, [visit]),
     onContentError: useCallback(
       (cause: unknown) => {
-        if (!visit.focused || axios.isCancel(cause)) return;
+        if (!visit?.active || axios.isCancel(cause)) return;
         if (visit.finish?.('failed')) reportScanError('result_display', cause);
       },
       [visit]
     ),
-    cancel: () => visit.finish?.('cancelled'),
   };
 };
 

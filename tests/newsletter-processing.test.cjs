@@ -1127,6 +1127,48 @@ test('leaving during a poll cancels the measurement and ignores a late error', a
   );
 });
 
+['success', 'failed'].forEach((outcome) => {
+  test(`returning to analysis measures ${outcome} without starting another upload`, async () => {
+    const screen = setup(undefined, { realHooks: true });
+    await start(screen, snapshot('PROCESSING'));
+    screen.runner.blur();
+    await screen.runner.flush();
+    const previousReads = screen.api.status.calls.length;
+    screen.runner.focus();
+    await waitFor(screen, () => screen.api.status.calls.length > previousReads);
+    const read = screen.api.status.calls.at(-1);
+    if (outcome === 'success') read.resolve(snapshot('COMPLETED'));
+    else read.reject(new Error('Status unavailable'));
+    await waitFor(
+      screen,
+      () => screen.result.phase === (outcome === 'success' ? 'completed' : 'error')
+    );
+    assert.equal(screen.api.upload.calls.length, 1);
+    assert.deepEqual(
+      screen.telemetry.map(({ outcome: status, scan_stage: stage }) => status ?? stage),
+      outcome === 'success' ? ['cancelled', 'success'] : ['cancelled', 'failed', 'status']
+    );
+  });
+});
+
+test('replaying effects keeps the current analysis measurement and upload', async () => {
+  const screen = setup();
+  await start(screen, snapshot('PROCESSING'));
+  screen.runner.replayEffects();
+  await screen.runner.flush();
+  assert.deepEqual(screen.telemetry, []);
+  assert.equal(screen.api.upload.calls.length, 1);
+
+  const pending = screen.poll();
+  screen.api.status.calls.at(-1).resolve(snapshot('COMPLETED'));
+  await pending;
+  await waitFor(screen, () => screen.result.phase === 'completed');
+  assert.deepEqual(
+    screen.telemetry.map(({ outcome }) => outcome),
+    ['success']
+  );
+});
+
 test('session invalidation closes a pending analysis measurement once', async () => {
   const screen = setup();
   await start(screen, snapshot('PROCESSING'));

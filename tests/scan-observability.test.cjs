@@ -287,9 +287,70 @@ test('leaving the result or invalidating the session closes pending telemetry wi
   runner.result.onContentError(new Error(secret));
   assert.deepEqual(
     spans.map(({ attributes }) => attributes.outcome),
-    ['cancelled', 'cancelled']
+    ['cancelled', 'cancelled', 'cancelled']
   );
   assert.equal(errors.length, 0);
+});
+
+['success', 'failed'].forEach((outcome) => {
+  test(`returning to the same result measures ${outcome} in a new visit`, async () => {
+    const { runner, spans, errors, advance } = setup(
+      'src/hooks/scan/useScanResultMeasurement.ts',
+      'default'
+    );
+    runner.render(1);
+    advance(10);
+    runner.replayEffects();
+    await runner.flush();
+    assert.equal(spans.length, 0);
+    const firstVisit = runner.result;
+    advance(20);
+    runner.blur();
+    await runner.flush();
+
+    advance(50);
+    runner.focus();
+    firstVisit.onContentError(new Error(secret));
+    advance(15);
+    if (outcome === 'success') runner.result.onContentLayout();
+    else runner.result.onContentError(new Error(secret));
+    assert.deepEqual(
+      spans.map(({ attributes, duration }) => [attributes.outcome, duration]),
+      [
+        ['cancelled', 30],
+        [outcome, 15],
+      ]
+    );
+    assert.deepEqual(
+      errors.map(({ context }) => context.tags.scan_stage),
+      outcome === 'success' ? [] : ['result_display']
+    );
+  });
+});
+
+test('the result reports already laid-out content to a returning visit', () => {
+  const content = { originalText: 'Example' };
+  const jsx = (type, props) => ({ type, props });
+  const runner = hookHarness('src/components/scan/result/FullDocTab.tsx', {
+    'react/jsx-runtime': { jsx, jsxs: jsx },
+    'react-i18next': { useTranslation: () => ({ t: (key) => key }) },
+    'react-native': { StyleSheet: { create: (styles) => styles }, View: 'View' },
+    '../../../api/newsletter': { NewsletterApiError: Error },
+    '../../../query/hooks': { useServerQuery: () => ({ data: content }) },
+    '../../../types/language': {},
+    '../../common/CenteredMessage': {},
+    '../../common/QueryNotice': {},
+    './FullDocPageSection': {},
+    './PageImageViewerModal': {},
+    './TextSection': {},
+  });
+  const notifications = [];
+  runner.render({ newsletterId: 1, onContentLayout: () => notifications.push('first') });
+  assert.deepEqual(notifications, []);
+  runner.result.props.onLayout();
+  runner.render({ newsletterId: 1, onContentLayout: () => notifications.push('return') });
+  assert.deepEqual(notifications, ['first', 'return']);
+  runner.unmount();
 });
 
 test('upload measures the transport and classifies failures without exposing response data', async () => {

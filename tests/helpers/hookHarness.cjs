@@ -31,6 +31,7 @@ const hookHarness = (file, mocks, globals = {}, exportName = 'default', sourceFi
   const cells = [];
   const timers = new Map();
   const effectCleanups = new Map();
+  const mountedEffectCallbacks = new Map();
   let cursor = 0;
   let timerId = 0;
   let effects = [];
@@ -61,6 +62,7 @@ const hookHarness = (file, mocks, globals = {}, exportName = 'default', sourceFi
         const cleanup = effectCleanups.get(index);
         effectCleanups.delete(index);
         cleanup?.();
+        mountedEffectCallbacks.set(index, callback);
         const nextCleanup = callback();
         if (nextCleanup) effectCleanups.set(index, nextCleanup);
       });
@@ -209,6 +211,15 @@ const hookHarness = (file, mocks, globals = {}, exportName = 'default', sourceFi
   return {
     render,
     renderBeforeEffects: (...nextArgs) => renderPhase(false, ...nextArgs),
+    replayEffects: () => {
+      effectCleanups.forEach((cleanup) => cleanup());
+      effectCleanups.clear();
+      mountedEffectCallbacks.forEach((callback, index) => {
+        const cleanup = callback();
+        if (cleanup) effectCleanups.set(index, cleanup);
+      });
+      if (dirty) render();
+    },
     renderValue: (read) => {
       readingRenderValue = true;
       try {

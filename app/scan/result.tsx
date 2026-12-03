@@ -42,7 +42,7 @@ const ScanResultScreen = () => {
   const scrollRef = useRef<ScrollView>(null);
   const [scrollY, setScrollY] = useState(0);
 
-  const measurement = useScanResultMeasurement(newsletterId);
+  const measurement = useScanResultMeasurement(newsletterId, activeTab === 'full');
   const { detail, loading: detailLoading } = useNewsletterDetail(newsletterId);
 
   const handleBack = useCallback(() => {
@@ -82,13 +82,7 @@ const ScanResultScreen = () => {
           />
         </ScrollView>
 
-        <ScanTabBar
-          activeTab={activeTab}
-          onTabChange={(tab) => {
-            if (tab !== 'full') measurement.cancel();
-            setActiveTab(tab);
-          }}
-        />
+        <ScanTabBar activeTab={activeTab} onTabChange={setActiveTab} />
         <View style={styles.tabDivider} />
 
         <ScrollView

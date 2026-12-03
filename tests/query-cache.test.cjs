@@ -619,6 +619,7 @@ const scanLoadingScreen = (r, query) => {
       '../../src/utils/newsletterPaused': {},
       '../../src/utils/scanNavigation': {},
       '../../api/newsletter': { uploadNewsletter: upload.request },
+      '../../observability/scan': { startScanMeasurement: () => () => false },
       '../../query/client': r.load('src/query/client.ts'),
       '../../query/state': r.load('src/query/state.ts'),
       '../../query/hooks': {

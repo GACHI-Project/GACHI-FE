@@ -112,6 +112,8 @@ const setup = (options = {}) => {
               },
             };
           }
+          if (name === '@sentry/react-native') return { getClient: () => undefined };
+          if (name === 'expo-file-system') return {};
           if (name === 'expo-secure-store') return storage;
           if (name === 'expo-router')
             return { router: { replace: (route) => navigations.push(route) } };

@@ -1,12 +1,14 @@
-import { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
+import { useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { Animated, Easing, PanResponder } from 'react-native';
+import type { ChildItem } from '../../api/child';
+import useSelectedChild from '../meal/useSelectedChild';
 
 const SLIDE_DURATION = 550;
 const AUTO_INTERVAL = 5000;
 
-const useSwipeableCard = (itemCount: number, cardWidth: number) => {
-  const [selectedIdx, setSelectedIdx] = useState(0);
-  const activeIdx = Math.min(selectedIdx, Math.max(itemCount - 1, 0));
+const useSwipeableCard = (items: readonly ChildItem[], cardWidth: number) => {
+  const { activeIdx, selectChild } = useSelectedChild(items);
+  const itemCount = items.length;
   const activeIdxRef = useRef(0);
   const isPausedRef = useRef(false);
   const translateX = useRef(new Animated.Value(0)).current;
@@ -14,7 +16,7 @@ const useSwipeableCard = (itemCount: number, cardWidth: number) => {
   const slideTo = useCallback(
     (idx: number) => {
       activeIdxRef.current = idx;
-      setSelectedIdx(idx);
+      selectChild(items[idx].id);
       Animated.timing(translateX, {
         toValue: -idx * cardWidth,
         duration: SLIDE_DURATION,
@@ -22,7 +24,7 @@ const useSwipeableCard = (itemCount: number, cardWidth: number) => {
         useNativeDriver: true,
       }).start();
     },
-    [cardWidth, translateX]
+    [cardWidth, items, selectChild, translateX]
   );
 
   const slideToRef = useRef(slideTo);
@@ -30,16 +32,12 @@ const useSwipeableCard = (itemCount: number, cardWidth: number) => {
   useLayoutEffect(() => {
     slideToRef.current = slideTo;
     itemsLengthRef.current = itemCount;
+    activeIdxRef.current = activeIdx;
   });
 
   useLayoutEffect(() => {
-    const clamped = Math.min(activeIdxRef.current, Math.max(itemCount - 1, 0));
-    if (clamped !== activeIdxRef.current) {
-      activeIdxRef.current = clamped;
-      setSelectedIdx(clamped);
-    }
-    translateX.setValue(-clamped * cardWidth);
-  }, [itemCount, cardWidth, translateX]);
+    translateX.setValue(-activeIdxRef.current * cardWidth);
+  }, [items, cardWidth, translateX]);
 
   useEffect(() => {
     if (itemCount <= 1) return undefined;

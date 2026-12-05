@@ -1,3 +1,4 @@
+import type { ChildItem } from './child';
 import { ApiError, toApiError } from './errors';
 import { apiClient } from './client';
 import { getAuthRequestConfig } from '../auth/session';
@@ -41,6 +42,21 @@ export interface SchoolMealGroup {
   children: SchoolMealChild[];
   meals: SchoolMealEntry[];
 }
+
+type SchoolChild = Pick<ChildItem, 'id' | 'officeCode' | 'schoolCode'>;
+
+const findSchoolGroupForChild = <
+  T extends Pick<SchoolMealGroup, 'officeCode' | 'schoolCode' | 'childIds'>,
+>(
+  groups: readonly T[],
+  child: SchoolChild
+) =>
+  groups.find(
+    (group) =>
+      group.childIds.includes(child.id) &&
+      group.officeCode === child.officeCode &&
+      group.schoolCode === child.schoolCode
+  );
 
 const parseDishLine = (dish: string): MealMenu => {
   const cleaned = dish
@@ -86,12 +102,11 @@ export const fetchSchoolMeals = async (
 };
 
 export const getMealsForChild = (
-  schoolMeals: SchoolMealGroup[],
-  officeCode: string,
-  schoolCode: string,
+  schoolMeals: readonly SchoolMealGroup[],
+  child: SchoolChild,
   date: string
 ): MealMenu[] => {
-  const group = schoolMeals.find((g) => g.officeCode === officeCode && g.schoolCode === schoolCode);
+  const group = findSchoolGroupForChild(schoolMeals, child);
   if (!group) return [];
   const entry =
     group.meals.find(
@@ -122,7 +137,7 @@ export interface SchoolTimetableGroup {
   schoolCode: string;
   schoolName: string;
   childIds: number[];
-  children: SchoolMealChild[];
+  children: (SchoolMealChild & { className: string | null })[];
   timetables: SchoolTimetableEntry[];
 }
 
@@ -145,21 +160,24 @@ export const fetchSchoolTimetables = async (
 };
 
 export const getPeriodsForChild = (
-  schoolTimetables: SchoolTimetableGroup[],
-  officeCode: string,
-  schoolCode: string,
-  grade: number,
-  className: string | null,
+  schoolTimetables: readonly SchoolTimetableGroup[],
+  child: SchoolChild & Pick<ChildItem, 'grade' | 'className'>,
   date: string
 ): TimetablePeriod[] => {
-  const group = schoolTimetables.find(
-    (g) => g.officeCode === officeCode && g.schoolCode === schoolCode
-  );
+  const className = child.className?.trim();
+  if (!className) return [];
+  const group = findSchoolGroupForChild(schoolTimetables, child);
   if (!group) return [];
+  const hasMatchingClass = group.children.some(
+    (member) =>
+      member.childId === child.id &&
+      member.grade === child.grade &&
+      member.className?.trim() === className
+  );
+  if (!hasMatchingClass) return [];
+
   return group.timetables
-    .filter(
-      (t) => t.date === date && t.grade === grade && (!className || t.className === className)
-    )
+    .filter((t) => t.date === date && t.grade === child.grade && t.className === className)
     .sort((a, b) => a.period - b.period)
     .map((t) => ({ period: t.period, subject: t.content }));
 };

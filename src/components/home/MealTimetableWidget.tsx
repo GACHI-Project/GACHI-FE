@@ -6,7 +6,9 @@ import { Text, TouchableOpacity, useWindowDimensions, View } from 'react-native'
 import { getMealsForChild, getPeriodsForChild } from '../../api/meal';
 import colors from '../../constants/colors';
 import useCurrentDate from '../../hooks/useCurrentDate';
-import { useChildrenQuery, useMealsQuery, useTimetablesQuery } from '../../query/resources';
+import { useChildrenQuery, useSchoolMealTimetableQueries } from '../../query/resources';
+import { hasBlockingQueryError } from '../../query/state';
+import MealTimetableQueryContent from '../meal-timetable/MealTimetableQueryContent';
 import MealCard from './MealCard';
 import styles from './mealTimetableWidget.styles';
 import TimetableCard from './TimetableCard';
@@ -16,29 +18,28 @@ const HORIZONTAL_PADDING = 40;
 
 const MealTimetableWidget = () => {
   const { t } = useTranslation();
-  const { data: childItems = [] } = useChildrenQuery();
+  const childrenQuery = useChildrenQuery();
+  const childItems = hasBlockingQueryError(childrenQuery) ? [] : (childrenQuery.data ?? []);
   const { width: screenWidth, fontScale } = useWindowDimensions();
   const [cardsWidth, setCardsWidth] = useState<number | null>(null);
   const cardWidth = Math.max(0, ((cardsWidth ?? screenWidth - HORIZONTAL_PADDING) - CARD_GAP) / 2);
   const today = useCurrentDate();
-  const mealQuery = useMealsQuery(today, today, !!childItems.length);
-  const timetableQuery = useTimetablesQuery(today, today, !!childItems.length);
-  const meals = childItems.map((child) =>
-    getMealsForChild(mealQuery.data ?? [], child.officeCode, child.schoolCode, today)
+  const { mealQuery, timetableQuery } = useSchoolMealTimetableQueries(
+    childItems,
+    [today, today],
+    [today, today]
   );
-  const timetables = childItems.map((child) =>
-    getPeriodsForChild(
-      timetableQuery.data ?? [],
-      child.officeCode,
-      child.schoolCode,
-      child.grade,
-      child.className ?? null,
-      today
-    )
+  const mealsByChildId = new Map(
+    childItems.map((child) => [child.id, getMealsForChild(mealQuery.data ?? [], child, today)])
   );
-  const loading = mealQuery.isLoading || timetableQuery.isLoading;
+  const timetablesByChildId = new Map(
+    childItems.map((child) => [
+      child.id,
+      getPeriodsForChild(timetableQuery.data ?? [], child, today),
+    ])
+  );
 
-  if (!childItems.length) return null;
+  if (!childItems.length && !childrenQuery.isPending && !childrenQuery.error) return null;
 
   return (
     <View style={styles.section}>
@@ -51,27 +52,29 @@ const MealTimetableWidget = () => {
           </View>
         </TouchableOpacity>
       </View>
-      <View
-        style={styles.cardsRow}
-        onLayout={(event) => setCardsWidth(event.nativeEvent.layout.width)}
-      >
-        <MealCard
-          cardWidth={cardWidth}
-          items={childItems}
-          meals={meals}
-          error={mealQuery.isError}
-          loading={loading}
-          fontScale={fontScale}
-        />
-        <TimetableCard
-          cardWidth={cardWidth}
-          items={childItems}
-          timetables={timetables}
-          error={timetableQuery.isError}
-          loading={loading}
-          fontScale={fontScale}
-        />
-      </View>
+      <MealTimetableQueryContent query={childrenQuery}>
+        {childItems.length > 0 && (
+          <View
+            style={styles.cardsRow}
+            onLayout={(event) => setCardsWidth(event.nativeEvent.layout.width)}
+          >
+            <MealCard
+              cardWidth={cardWidth}
+              items={childItems}
+              mealsByChildId={mealsByChildId}
+              query={mealQuery}
+              fontScale={fontScale}
+            />
+            <TimetableCard
+              cardWidth={cardWidth}
+              items={childItems}
+              timetablesByChildId={timetablesByChildId}
+              query={timetableQuery}
+              fontScale={fontScale}
+            />
+          </View>
+        )}
+      </MealTimetableQueryContent>
     </View>
   );
 };

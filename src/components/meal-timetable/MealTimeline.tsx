@@ -1,25 +1,19 @@
-import { View, Text, ActivityIndicator } from 'react-native';
+import { View, Text } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { isToday, fmt } from '../../utils/date';
 import type { MealDay } from '../../hooks/meal/useMealTimetable';
-import colors from '../../constants/colors';
 import styles from './styles';
 
 interface Props {
-  loading: boolean;
   mealsByDay: MealDay[];
 }
 
-const MealTimeline = ({ loading, mealsByDay }: Props) => {
+const MealTimeline = ({ mealsByDay }: Props) => {
   const { t } = useTranslation();
   const dayLabels = t('mealTimetable.dayLabels', { returnObjects: true }) as string[];
 
-  if (loading) {
-    return (
-      <View style={styles.loadingWrap}>
-        <ActivityIndicator color={colors.primary[400]} />
-      </View>
-    );
+  if (!mealsByDay.length) {
+    return <Text style={styles.emptyText}>{t('mealTimetable.meal.empty')}</Text>;
   }
 
   return (
@@ -58,7 +52,7 @@ const MealTimeline = ({ loading, mealsByDay }: Props) => {
                   </View>
                 ))
               ) : (
-                <Text style={styles.noMealText}>{t('mealTimetable.meal.empty')}</Text>
+                <Text style={styles.emptyText}>{t('mealTimetable.meal.empty')}</Text>
               )}
             </View>
           </View>

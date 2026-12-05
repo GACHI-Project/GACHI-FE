@@ -1,31 +1,25 @@
-import { View, Text, ActivityIndicator, useWindowDimensions } from 'react-native';
+import { View, Text, useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { isToday, fmt } from '../../utils/date';
 import type { TimetableDay } from '../../hooks/meal/useMealTimetable';
-import colors from '../../constants/colors';
 import layout from '../../constants/layout';
 import styles from './styles';
 
 const PERIOD_COL_W = 40;
 
 interface Props {
-  loading: boolean;
   timetableByDay: TimetableDay[];
   periodCount: number;
 }
 
-const TimetableGrid = ({ loading, timetableByDay, periodCount }: Props) => {
+const TimetableGrid = ({ timetableByDay, periodCount }: Props) => {
   const { t } = useTranslation();
   const { width: screenWidth } = useWindowDimensions();
   const dayLabels = t('mealTimetable.dayLabels', { returnObjects: true }) as string[];
   const dayColW = (screenWidth - layout.screenPaddingHorizontal * 2 - PERIOD_COL_W) / 5;
 
-  if (loading) {
-    return (
-      <View style={styles.loadingWrap}>
-        <ActivityIndicator color={colors.primary[400]} />
-      </View>
-    );
+  if (!timetableByDay.some((day) => day.periods.length > 0)) {
+    return <Text style={styles.emptyText}>{t('mealTimetable.timetable.empty')}</Text>;
   }
 
   return (

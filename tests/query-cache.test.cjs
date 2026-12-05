@@ -264,7 +264,7 @@ test('school meals only use responses for the child and the current school', () 
   assert.deepEqual(Array.from(menus[0].allergyNums), [1, 2]);
 });
 
-test('school timetables exclude sibling classes and mismatched child details', () => {
+test('school timetables normalize class names and exclude mismatched child details', () => {
   const r = setup();
   const selectPeriods = hookHarness(
     'src/api/meal.ts',
@@ -279,11 +279,12 @@ test('school timetables exclude sibling classes and mismatched child details', (
     officeCode: child.officeCode,
     schoolCode: child.schoolCode,
     childIds: [1, 2],
-    children: [{ childId: 1, grade: 2, className: '1' }, sibling],
+    children: [{ childId: 1, grade: 2, className: ' 1 ' }, sibling],
     timetables: [
-      { date, grade: 2, className: '2', period: 1, content: 'Sibling class' },
+      { date, grade: 2, className: ' 2 ', period: 1, content: 'Sibling class' },
+      { date, grade: 2, className: null, period: 1, content: 'Unknown class' },
       { date, grade: 2, className: '1', period: 2, content: 'Science' },
-      { date, grade: 2, className: '1', period: 1, content: 'Math' },
+      { date, grade: 2, className: ' 1 ', period: 1, content: 'Math' },
     ],
   };
 

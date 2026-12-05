@@ -126,7 +126,7 @@ export interface SchoolTimetableEntry {
   academicYear: string;
   semester: string;
   grade: number;
-  className: string;
+  className: string | null;
   period: number;
   content: string;
 }
@@ -177,7 +177,7 @@ export const getPeriodsForChild = (
   if (!hasMatchingClass) return [];
 
   return group.timetables
-    .filter((t) => t.date === date && t.grade === child.grade && t.className === className)
+    .filter((t) => t.date === date && t.grade === child.grade && t.className?.trim() === className)
     .sort((a, b) => a.period - b.period)
     .map((t) => ({ period: t.period, subject: t.content }));
 };

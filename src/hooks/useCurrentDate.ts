@@ -1,23 +1,34 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import { fmt } from '../utils/date';
 
-const useCurrentDate = () => {
-  const [today, setToday] = useState(() => fmt(new Date()));
-  useEffect(() => {
-    const refresh = () => setToday(fmt(new Date()));
+const getCurrentDate = () => fmt(new Date());
+
+const subscribeToDate = (onDateChange: () => void) => {
+  let timer: ReturnType<typeof setTimeout>;
+  const scheduleMidnight = () => {
     const now = new Date();
     const midnight = new Date(now);
     midnight.setHours(24, 0, 0, 0);
-    const timer = setTimeout(refresh, midnight.getTime() - now.getTime());
-    const listener = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refresh();
-    });
-    return () => {
+    timer = setTimeout(() => {
+      scheduleMidnight();
+      onDateChange();
+    }, midnight.getTime() - now.getTime());
+  };
+  scheduleMidnight();
+  const listener = AppState.addEventListener('change', (state) => {
+    if (state === 'active') {
       clearTimeout(timer);
-      listener.remove();
-    };
-  }, [today]);
-  return today;
+      scheduleMidnight();
+      onDateChange();
+    }
+  });
+  return () => {
+    clearTimeout(timer);
+    listener.remove();
+  };
 };
+
+const useCurrentDate = () => useSyncExternalStore(subscribeToDate, getCurrentDate, getCurrentDate);
+
 export default useCurrentDate;

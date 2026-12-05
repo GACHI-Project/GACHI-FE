@@ -547,7 +547,7 @@ test('wrapped scan rows share the tallest measured height and remeasure after re
   );
 });
 
-test('home card selection stays valid during child removal and resizes without a stale offset', () => {
+test('home card selection follows child IDs through reordering, removal and resizing', () => {
   const cells = [];
   let cursor = 0;
   let layoutEffects = [];
@@ -581,7 +581,7 @@ test('home card selection stays valid during child removal and resizes without a
     {
       react: {
         useState: (initial) => {
-          const index = nextCell(initial);
+          const index = nextCell(typeof initial === 'function' ? initial() : initial);
           return [
             cells[index],
             (value) => {
@@ -615,10 +615,10 @@ test('home card selection stays valid during child removal and resizes without a
     }
   );
   const runHook = hookLoad('src/hooks/home/useSwipeableCard.ts').default;
-  const render = (count, width, flushPassive = true) => {
+  const render = (items, width, flushPassive = true) => {
     cursor = 0;
     layoutEffects = [];
-    const result = runHook(count, width);
+    const result = runHook(items, width);
     layoutEffects.forEach((effect) => effect());
     if (flushPassive) {
       const pending = passiveEffects;
@@ -627,15 +627,24 @@ test('home card selection stays valid during child removal and resizes without a
     }
     return result;
   };
-  let card = render(3, 100);
+  const children = [{ id: 1 }, { id: 2 }, { id: 3 }];
+  const reordered = [children[2], children[0], children[1]];
+  const remaining = [children[0]];
+  let card = render(children, 100);
+  card = render(reordered, 100);
+  assert.equal(card.activeIdx, 1, 'Keep the initially visible child after reordering');
+  card = render(children, 100);
   card.panResponder.panHandlers.onPanResponderRelease(null, { dx: -60 });
-  card = render(3, 100);
+  card = render(children, 100);
   card.panResponder.panHandlers.onPanResponderRelease(null, { dx: -60 });
-  card = render(3, 100);
+  card = render(children, 100);
   assert.equal(card.activeIdx, 2);
+  card = render(reordered, 100);
+  assert.equal(card.activeIdx, 0);
+  assert.ok(card.translateX.value === 0, 'Move the slide to the current position of the child');
   const oldInterval = [...intervals.values()][0];
   assert.ok(oldInterval);
-  card = render(1, 75, false);
+  card = render(remaining, 75, false);
   assert.equal(card.activeIdx, 0, 'The render must never index a removed child');
   assert.ok(card.translateX.value === 0);
   oldInterval();
@@ -643,16 +652,17 @@ test('home card selection stays valid during child removal and resizes without a
     card.translateX.value === 0,
     'The old interval must use the latest item count before passive cleanup'
   );
-  render(1, 75);
+  render(remaining, 75);
   assert.equal(intervals.size, 0);
-  card = render(3, 100);
+  card = render(children, 100);
+  assert.equal(card.activeIdx, 0, 'A removed selection should not reappear when the child returns');
   card.panResponder.panHandlers.onPanResponderRelease(null, { dx: -60 });
-  card = render(3, 100);
-  card = render(3, 75);
+  card = render(children, 100);
+  card = render(children, 75);
   assert.equal(card.translateX.value, -75);
-  card = render(0, 75);
+  card = render([], 75);
   card.panResponder.panHandlers.onPanResponderRelease(null, { dx: -60 });
-  assert.equal(render(0, 75).activeIdx, 0);
+  assert.equal(render([], 75).activeIdx, 0);
 });
 
 ['ko', 'en', 'vi', 'zh'].forEach((language) => {
@@ -701,9 +711,13 @@ test('home card selection stays valid during child removal and resizes without a
           },
           '../../query/resources': {
             useChildrenQuery: () => ({ data: [{ id: 1 }], isLoading: false }),
-            useMealsQuery: () => ({ data: [], isLoading: false }),
-            useTimetablesQuery: () => ({ data: [], isLoading: false }),
+            useSchoolMealTimetableQueries: () => ({
+              mealQuery: { data: [] },
+              timetableQuery: { data: [] },
+            }),
           },
+          '../../query/state': { hasBlockingQueryError: () => false },
+          '../meal-timetable/MealTimetableQueryContent': { default: 'MealTimetableQueryContent' },
           '../../hooks/useCurrentDate': { default: () => '2026-11-21' },
           '../../api/meal': { getMealsForChild: () => [], getPeriodsForChild: () => [] },
           './MealCard': { default: 'MealCard' },

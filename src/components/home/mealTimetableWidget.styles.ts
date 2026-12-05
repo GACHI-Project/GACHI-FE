@@ -163,9 +163,6 @@ const styles = StyleSheet.create({
   scrollArea: {
     maxHeight: 210,
   },
-  loadingIndicator: {
-    paddingVertical: 20,
-  },
   slideRow: {
     flexDirection: 'row',
   },

@@ -16,7 +16,7 @@
     "test:lists": "node --test tests/async-list-state.test.cjs",
     "test:auth": "node --test tests/auth-session.test.cjs tests/register-validation.test.cjs",
     "test:layout": "node --test tests/i18n-layout.test.cjs",
-    "test": "node --test tests/notification-count.test.cjs tests/async-list-state.test.cjs tests/auth-session.test.cjs tests/i18n-layout.test.cjs tests/register-validation.test.cjs tests/query-cache.test.cjs tests/query-review.test.cjs tests/newsletter-processing.test.cjs tests/child-school-address.test.cjs",
+    "test": "node --test tests/notification-count.test.cjs tests/async-list-state.test.cjs tests/auth-session.test.cjs tests/i18n-layout.test.cjs tests/register-validation.test.cjs tests/query-cache.test.cjs tests/query-review.test.cjs tests/newsletter-processing.test.cjs tests/scan-observability.test.cjs tests/child-school-address.test.cjs",
     "test:query": "node --test tests/query-cache.test.cjs tests/query-review.test.cjs tests/newsletter-processing.test.cjs tests/child-school-address.test.cjs"
   },
   "dependencies": {
@@ -26,6 +26,7 @@
     "@react-native-community/netinfo": "11.5.2",
     "@react-native-google-signin/google-signin": "^17.0.0",
     "@react-navigation/native": "^7.2.0",
+    "@sentry/react-native": "~7.11.0",
     "@tanstack/react-query": "^5.108.2",
     "axios": "^1.13.6",
     "expo": "~55.0.14",

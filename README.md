@@ -133,6 +133,7 @@ npm run format
 HTTP 클라이언트·토큰·세션 정리의 책임과 검증 방법은 [HTTP와 인증 세션](src/auth/README.md)을 참고하세요.
 
 서버 데이터의 조회·캐시·갱신 규칙은 [서버 상태 관리](src/query/README.md)를 참고하세요.
+Sentry 환경 설정과 성능 측정 절차는 [스캔 오류 추적과 성능 측정](docs/scan-observability.md)을 참고하세요.
 전체 회귀 테스트는 `npm test`로 실행합니다. NetInfo 추가 후에는 개발 클라이언트를 다시 빌드해야 합니다.
 
 ---

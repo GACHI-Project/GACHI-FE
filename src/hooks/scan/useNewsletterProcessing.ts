@@ -10,6 +10,11 @@ import {
   uploadNewsletter,
   type NewsletterStatusResult,
 } from '../../api/newsletter';
+import {
+  reportScanError,
+  startScanMeasurement,
+  type FinishScanMeasurement,
+} from '../../observability/scan';
 import { invalidateResources, queryClient, resourceKey } from '../../query/client';
 import { useApiMutation, useServerQuery, useSessionScope } from '../../query/hooks';
 import { isTransientQueryError } from '../../query/state';
@@ -137,6 +142,7 @@ const useNewsletterProcessing = ({
       language: scope.language,
       active: false,
       request: null as object | null,
+      finishAnalysis: null as FinishScanMeasurement | null,
     }),
     // A new context also invalidates callbacks retained by native alerts across focus changes.
     [key, focused, scope.authenticated, scope.language]
@@ -157,6 +163,10 @@ const useNewsletterProcessing = ({
       context.active = context.focused && context.authenticated;
       return () => {
         context.active = false;
+        // Strict Mode replays focus effects with the same context.
+        void Promise.resolve().then(() => {
+          if (!context.active) context.finishAnalysis?.('cancelled');
+        });
       };
     }, [context])
   );
@@ -164,6 +174,7 @@ const useNewsletterProcessing = ({
   const startTask = useRef<{
     key: string;
     promise: ReturnType<typeof uploadNewsletter>;
+    handled: 'success' | 'error' | null;
   } | null>(null);
   useEffect(() => {
     if (!isCurrent() || (!photoUris.length && resumeNewsletterId === undefined)) return undefined;
@@ -173,6 +184,7 @@ const useNewsletterProcessing = ({
     if (startTask.current?.key !== key) {
       startTask.current = {
         key,
+        handled: null,
         promise:
           resumeNewsletterId === undefined
             ? upload(photoUris, childId)
@@ -180,9 +192,23 @@ const useNewsletterProcessing = ({
       };
     }
     const task = startTask.current;
+    const startObserving = (startedAt?: number) => {
+      context.finishAnalysis ??= startScanMeasurement(
+        'analysis_wait',
+        {
+          pageCount: photoUris.length || undefined,
+          trigger: resumeNewsletterId === undefined ? undefined : 'resume',
+        },
+        startedAt
+      );
+    };
+    // A returning screen can already observe a cached status before the promise callback runs.
+    if (task.handled === 'success') startObserving();
     void task.promise.then(
       (result) => {
         if (!active || !isCurrent()) return;
+        startObserving(task.handled === null ? result.responseReceivedAt : undefined);
+        task.handled = 'success';
         setLifecycle({
           ...initialLifecycle(key),
           newsletterId: result.newsletterId,
@@ -197,6 +223,9 @@ const useNewsletterProcessing = ({
       },
       (cause: unknown) => {
         if (active && isCurrent() && !axios.isCancel(cause)) {
+          if (task.handled === null && resumeNewsletterId !== undefined)
+            reportScanError('resume', cause);
+          task.handled = 'error';
           setLifecycle({ ...initialLifecycle(key), error: { kind: 'start', id: task, cause } });
         }
       }
@@ -322,6 +351,12 @@ const useNewsletterProcessing = ({
       if (!command) return;
       const nextAction = command === 'skip' ? 'skip' : 'retry';
       const retryStatus = command === 'refresh';
+      context.finishAnalysis?.('cancelled');
+      const finish = startScanMeasurement('analysis_wait', {
+        pageCount: latest.status?.totalPages,
+        trigger: command,
+      });
+      context.finishAnalysis = finish;
       const request = {};
       context.request = request;
       setLifecycle((prev) => ({ ...prev, action: nextAction, error: null }));
@@ -348,8 +383,10 @@ const useNewsletterProcessing = ({
         if (!isCurrent()) return;
         if (!retryStatus) await refetch({ throwOnError: true });
       } catch (cause) {
+        if (axios.isCancel(cause)) finish('cancelled');
         // Failed reads belong to statusQuery so the retry remains a GET, never another write.
         if (!commandFinished && command !== 'refresh' && isCurrent() && !axios.isCancel(cause)) {
+          if (finish('failed')) reportScanError(command, cause);
           setLifecycle((prev) => ({
             ...prev,
             error: {
@@ -433,6 +470,23 @@ const useNewsletterProcessing = ({
   else if (status?.status === 'PAUSED') phase = 'paused';
   else if (status?.status === 'FAILED') phase = 'failed';
   else if (newsletterId !== null) phase = 'processing';
+
+  useEffect(() => {
+    if (!isCurrent() || action) return;
+    const finish = context.finishAnalysis;
+    if (phase === 'completed') finish?.('success');
+    else if (error?.kind === 'status' && !statusQuery.isFetching && finish?.('failed')) {
+      reportScanError('status', error.cause);
+    } else if (phase === 'failed' && finish?.('failed')) {
+      reportScanError('analysis_wait', undefined, 'analysis_failed');
+    } else if (phase === 'paused' && finish?.('paused')) {
+      if (status?.pausedReason === 'OCR_FAILED') {
+        reportScanError('analysis_wait', undefined, 'ocr_failed');
+      } else if (status?.pausedReason === 'TRANSLATION_FAILED') {
+        reportScanError('analysis_wait', undefined, 'translation_failed');
+      }
+    }
+  }, [action, context, error, isCurrent, phase, status?.pausedReason, statusQuery.isFetching]);
 
   useEffect(() => {
     if (phase === 'completed' && isCurrent()) {

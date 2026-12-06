@@ -255,26 +255,27 @@ test('manual document pagination respects authentication and pending search debo
   runner.unmount();
 });
 
-test('manual class names survive failed refetches but successful lists validate selections', () => {
+test('manual class names survive pending and failed refetches until a successful result excludes them', () => {
   const r = setup({ school: {} });
-  const query = { data: [{ className: '1' }, { className: '2' }], isError: true, isSuccess: false };
+  const query = {
+    data: [{ className: '1' }, { className: '2' }],
+    isError: false,
+    isSuccess: true,
+    fetchStatus: 'fetching',
+  };
   const updates = [];
   const runner = hookHarness(
-    'app/(auth)/register/child.tsx',
+    'src/components/child/ClassPicker.tsx',
     {
-      ...ui(r, '../../../src/'),
-      'expo-router': {},
-      '../../../src/api/school': {},
-      '../../../src/components/common/StepHeader': {},
-      '../../../src/constants/child': {},
-      '../../../src/query/hooks': { useServerQuery: () => query },
-      '../../../src/query/schools': r.load('src/query/schools.ts'),
-      '../../../src/store/registerStore': {},
-      '../../../src/styles/register/child': { default: {} },
-      '../../../src/styles/register/childCard': { default: {} },
+      ...ui(r, '../../'),
+      '../../api/school': {},
+      '../../query/hooks': { useServerQuery: () => query },
+      '../../query/schools': r.load('src/query/schools.ts'),
+      './childCardStyles': { default: {} },
     },
     {},
-    'ClassPicker'
+    'ClassPicker',
+    ['src/hooks/child/useChildSchool.ts']
   );
   const props = {
     selectedSchool: { officeCode: 'O', schoolCode: 'S' },
@@ -284,6 +285,30 @@ test('manual class names survive failed refetches but successful lists validate 
   };
   runner.render(props);
   assert.equal(updates.length, 0);
+  assert.equal(elements(runner.result, 'ActivityIndicator').length, 1);
+  assert.ok(elements(runner.result, 'Text').some((text) => text.props.children === '3'));
+
+  query.fetchStatus = 'paused';
+  runner.render(props);
+  assert.equal(updates.length, 0);
+  assert.equal(elements(runner.result, 'ActivityIndicator').length, 0);
+  assert.ok(elements(runner.result, 'Text').some((text) => text.props.children === '3'));
+  assert.ok(
+    elements(runner.result, 'Text').some(
+      (text) => text.props.children === 'common.waitingConnection'
+    )
+  );
+  const cachedChoices = elements(runner.result, 'TouchableOpacity');
+  assert.equal(cachedChoices.length, 2);
+  cachedChoices[0].props.onPress();
+  assert.equal(updates.pop().className, '1');
+
+  query.isError = true;
+  query.isSuccess = false;
+  query.fetchStatus = 'idle';
+  runner.render(props);
+  assert.equal(updates.length, 0);
+
   query.isError = false;
   query.isSuccess = true;
   runner.render(props);

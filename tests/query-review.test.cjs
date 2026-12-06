@@ -84,6 +84,110 @@ const ui = (r, prefix = '../../src/') => {
   };
 };
 
+test('meal and timetable show a retryable error separately from loading and empty results', async () => {
+  const r = setup();
+  const meals = queuedApi();
+  const timetables = queuedApi();
+  const { serverOptions } = r.load('src/query/options.ts');
+  const mealView = r.observe(serverOptions(r.scope(), 'meals', [], meals.request));
+  const timetableView = r.observe(serverOptions(r.scope(), 'timetables', [], timetables.request));
+  const content = hookHarness('src/components/meal-timetable/MealTimetableQueryContent.tsx', {
+    ...ui(r, '../../'),
+    '../common/QueryNotice': { default: 'QueryNotice' },
+  });
+  const show = (query) => content.render({ query, children: { type: 'Schedule', props: {} } });
+
+  meals.calls[0].reject(transient());
+  await r.flush();
+  assert.equal(content.render({ query: timetableView.result }).props.loading, true);
+  assert.equal(elements(show(mealView.result), 'Schedule').length, 0);
+  const notice = elements(content.result, 'QueryNotice')[0];
+  notice.props.onRetry();
+  notice.props.onRetry();
+  assert.equal(meals.calls.length, 2);
+  assert.equal(timetables.calls.length, 1);
+
+  meals.calls[1].resolve([]);
+  await r.flush();
+  assert.equal(elements(show(mealView.result), 'Schedule').length, 1);
+  assert.equal(elements(content.result, 'QueryNotice').length, 0);
+  assert.equal(content.render({ query: timetableView.result }).props.loading, true);
+
+  timetables.calls[0].resolve(['math']);
+  await r.flush();
+  const refresh = timetableView.result.refetch();
+  timetables.calls[1].reject(transient());
+  await refresh;
+  assert.equal(elements(show(timetableView.result), 'Schedule').length, 1);
+  assert.equal(elements(content.result, 'QueryNotice')[0].props.message, 'common.refreshFailed');
+
+  const forbidden = timetableView.result.refetch();
+  timetables.calls[2].reject(Object.assign(new Error('Forbidden'), { status: 403 }));
+  await forbidden;
+  assert.equal(elements(show(timetableView.result), 'Schedule').length, 0);
+
+  onlineManager.setOnline(false);
+  const offline = r.observe(serverOptions(r.scope(), 'meals', ['tomorrow'], meals.request));
+  content.render({ query: offline.result });
+  assert.equal(content.result.props.message, 'common.waitingConnection');
+  assert.equal(meals.calls.length, 2);
+  content.unmount();
+});
+
+test('school detail preserves the selected child ID and passes the active tab query to its content', () => {
+  const r = setup();
+  const children = [
+    { id: 1, name: 'Older' },
+    { id: 2, name: 'Younger' },
+  ];
+  let childQuery = { data: children };
+  let currentChild;
+  const mealQuery = { data: [] };
+  const timetableQuery = { data: [] };
+  const view = hookHarness(
+    'app/meal-timetable/index.tsx',
+    {
+      ...ui(r),
+      '../../src/components/meal-timetable/MealTimetableQueryContent': { default: 'QueryContent' },
+      '../../src/components/meal-timetable/MealTimeline': { default: 'MealTimeline' },
+      '../../src/components/meal-timetable/TimetableGrid': { default: 'TimetableGrid' },
+      '../../src/components/meal-timetable/styles': { default: {} },
+      '../../src/query/resources': { useChildrenQuery: () => childQuery },
+      '../../src/hooks/meal/useMealTimetable': {
+        default: (_, child) => {
+          currentChild = child;
+          return { timetableByDay: [], mealsByDay: [], periodCount: 6, mealQuery, timetableQuery };
+        },
+      },
+    },
+    {},
+    'default',
+    ['src/hooks/meal/useSelectedChild.ts']
+  );
+  view.render();
+  assert.equal(currentChild.id, 1);
+  assert.equal(elements(view.result, 'QueryContent')[1].props.query, timetableQuery);
+  const [olderTab, youngerTab, , mealTab] = elements(view.result, 'TouchableOpacity');
+  assert.equal(olderTab.props.accessibilityState.selected, true);
+  youngerTab.props.onPress();
+  mealTab.props.onPress();
+  view.render();
+  assert.equal(currentChild.id, 2);
+  assert.equal(elements(view.result, 'QueryContent')[1].props.query, mealQuery);
+
+  childQuery = { data: [children[1], children[0]] };
+  view.render();
+  assert.equal(currentChild.id, 2);
+  assert.equal(
+    elements(view.result, 'TouchableOpacity')[0].props.accessibilityState.selected,
+    true
+  );
+  childQuery = { data: [children[0]] };
+  view.render();
+  assert.equal(currentChild.id, 1);
+  view.unmount();
+});
+
 test('a confirmed notification preference survives a failed profile reconciliation', async () => {
   const write = queuedApi();
   const fetch = queuedApi();

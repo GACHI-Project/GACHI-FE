@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
 const ts = require('typescript');
-const { MutationObserver } = require('@tanstack/react-query');
+const { MutationObserver, QueryObserver } = require('@tanstack/react-query');
 const { test, afterEach } = require('node:test');
 const { queryRuntime } = require('./helpers/queryRuntime.cjs');
 const { queuedApi, hookHarness } = require('./helpers/hookHarness.cjs');
@@ -158,6 +158,262 @@ test('related-resource invalidation refetches only matching domains of the curre
   assert.equal(children.calls.length, 1);
   profile.calls[1].resolve({ name: 'B' });
   await refresh;
+});
+
+const schoolQueries = (r, meals, timetables) => {
+  const { serverOptions } = r.load('src/query/options.ts');
+  const views = new Map();
+  return hookHarness(
+    'src/query/resources.ts',
+    {
+      '../api/calendar': {},
+      '../api/child': {},
+      '../api/meal': { fetchSchoolMeals: meals.request, fetchSchoolTimetables: timetables.request },
+      '../api/user': {},
+      '../utils/unreadCount': {},
+      './hooks': {
+        useServerQuery: (domain, params, fetch, options) => {
+          const config = { ...serverOptions(r.scope(), domain, params, fetch), ...options };
+          if (views.has(domain)) views.get(domain).setOptions(config);
+          else views.set(domain, r.observe(config));
+          return views.get(domain).result;
+        },
+      },
+    },
+    {},
+    'useSchoolMealTimetableQueries'
+  );
+};
+
+test('school queries isolate late responses by child identity, school details and date range', async () => {
+  const r = setup();
+  const meals = queuedApi();
+  const timetables = queuedApi();
+  const view = schoolQueries(r, meals, timetables);
+  const child = { id: 1, officeCode: 'B', schoolCode: '100', grade: 1, className: '2' };
+  const sibling = { ...child, id: 2 };
+  const monday = ['2026-11-30', '2026-11-30'];
+  const tuesday = ['2026-12-01', '2026-12-01'];
+  const apis = [meals, timetables];
+
+  view.render([], monday, monday);
+  apis.forEach((api) => assert.equal(api.calls.length, 0));
+  view.render([child, sibling], monday, monday);
+  view.render([sibling, { ...child, name: 'Updated name' }], monday, monday);
+  apis.forEach((api) => assert.equal(api.calls.length, 1));
+
+  const anotherChild = { ...sibling, id: 3 };
+  view.render([child, anotherChild], monday, monday);
+  const edited = { ...child, schoolCode: '200', grade: 2, className: '1' };
+  const children = [edited, anotherChild];
+  view.render(children, monday, monday);
+  const inFlight = view.render(children, tuesday, tuesday);
+  assert.equal(inFlight.mealQuery.isLoading, true);
+  assert.equal(inFlight.timetableQuery.isLoading, true);
+  apis.forEach((api) => {
+    assert.equal(api.calls.length, 4);
+    assert.deepEqual(api.calls[3].args.slice(0, 2), tuesday);
+    api.calls.slice(0, 3).forEach((call) => assert.equal(call.args[2].aborted, true));
+  });
+
+  timetables.calls[3].resolve(['current timetable']);
+  await r.flush();
+  const partial = view.render(children, tuesday, tuesday);
+  assert.equal(partial.mealQuery.isLoading, true);
+  assert.deepEqual(partial.timetableQuery.data, ['current timetable']);
+  meals.calls[3].resolve(['current meal']);
+  await r.flush();
+  apis.forEach((api) => {
+    api.calls[2].resolve(['old date']);
+    api.calls[1].reject(new Error('Old child details failed'));
+    api.calls[0].resolve(['old children']);
+  });
+  await r.flush();
+
+  const current = view.render(children, tuesday, tuesday);
+  assert.deepEqual(current.mealQuery.data, ['current meal']);
+  assert.deepEqual(current.timetableQuery.data, ['current timetable']);
+  assert.equal(current.mealQuery.isFetching, false);
+  assert.equal(current.timetableQuery.isError, false);
+  view.unmount();
+});
+
+test('school meals only use responses for the child and the current school', () => {
+  const r = setup();
+  const selectMeals = hookHarness(
+    'src/api/meal.ts',
+    { './errors': r.load('src/api/errors.ts'), './client': {}, '../auth/session': {} },
+    {},
+    'getMealsForChild'
+  ).render;
+  const date = '2026-12-08';
+  const child = { id: 1, officeCode: 'B', schoolCode: '100' };
+  const school = {
+    officeCode: child.officeCode,
+    schoolCode: child.schoolCode,
+    meals: [{ date, mealCode: '2', dishName: 'Rice (1.2)' }],
+  };
+
+  assert.equal(selectMeals([{ ...school, childIds: [2] }], child, date).length, 0);
+  assert.equal(
+    selectMeals([{ ...school, childIds: [1] }], { ...child, schoolCode: '200' }, date).length,
+    0
+  );
+  const menus = selectMeals([{ ...school, childIds: [1, 2] }], child, date);
+  assert.equal(menus[0].name, 'Rice');
+  assert.deepEqual(Array.from(menus[0].allergyNums), [1, 2]);
+});
+
+test('school timetables normalize class names and exclude mismatched child details', () => {
+  const r = setup();
+  const selectPeriods = hookHarness(
+    'src/api/meal.ts',
+    { './errors': r.load('src/api/errors.ts'), './client': {}, '../auth/session': {} },
+    {},
+    'getPeriodsForChild'
+  ).render;
+  const date = '2026-12-08';
+  const child = { id: 1, officeCode: 'B', schoolCode: '100', grade: 2, className: ' 1 ' };
+  const sibling = { childId: 2, grade: 2, className: '2' };
+  const school = {
+    officeCode: child.officeCode,
+    schoolCode: child.schoolCode,
+    childIds: [1, 2],
+    children: [{ childId: 1, grade: 2, className: ' 1 ' }, sibling],
+    timetables: [
+      { date, grade: 2, className: ' 2 ', period: 1, content: 'Sibling class' },
+      { date, grade: 2, className: null, period: 1, content: 'Unknown class' },
+      { date, grade: 2, className: '1', period: 2, content: 'Science' },
+      { date, grade: 2, className: ' 1 ', period: 1, content: 'Math' },
+    ],
+  };
+
+  const subjects = selectPeriods([school], child, date);
+  assert.deepEqual(
+    Array.from(subjects, (period) => period.subject),
+    ['Math', 'Science']
+  );
+  const nonMatchingClasses = [null, '', '   ', '2'];
+  nonMatchingClasses.forEach((className) => {
+    assert.equal(selectPeriods([school], { ...child, className }, date).length, 0);
+  });
+  assert.equal(selectPeriods([school], { ...child, grade: 3 }, date).length, 0);
+  assert.equal(
+    selectPeriods([{ ...school, childIds: [2], children: [sibling] }], child, date).length,
+    0
+  );
+});
+
+test('screen re-entry shares a stale school query already started by resubscription', async () => {
+  const r = setup();
+  const api = queuedApi();
+  r.session.markSessionAuthenticated(r.session.getSessionVersion());
+  const screen = hookHarness(
+    'src/query/hooks.ts',
+    (react, isFocused) => ({
+      '@react-navigation/native': { useIsFocused: isFocused },
+      'react-i18next': { useTranslation: () => ({ i18n: { language: 'ko' } }) },
+      '@tanstack/react-query': {
+        useQuery: (options, client) => {
+          const [observer] = react.useState(() => new QueryObserver(client, options));
+          react.useEffect(() => observer.setOptions(options), [observer, options]);
+          react.useEffect(
+            () => (options.subscribed ? observer.subscribe(() => {}) : undefined),
+            [observer, options.subscribed]
+          );
+          return observer.getCurrentResult();
+        },
+      },
+      '../utils/authSession': r.session,
+      './client': r.load('src/query/client.ts'),
+      './options': r.load('src/query/options.ts'),
+    }),
+    {},
+    'useServerQuery'
+  );
+  const params = ['2026-12-08', '2026-12-08'];
+  screen.render('meals', params, api.request);
+  assert.equal(api.calls.length, 1);
+  api.calls[0].resolve(['cached']);
+  await r.flush();
+
+  screen.blur();
+  await r.client.invalidateQueries({ queryKey: r.key('meals', ...params), refetchType: 'none' });
+  screen.focus();
+  assert.equal(api.calls.length, 2);
+  assert.equal(api.calls[1].args[0].aborted, false);
+  api.calls[1].resolve(['updated']);
+  await r.flush();
+  assert.deepEqual(r.client.getQueryData(r.key('meals', ...params)), ['updated']);
+  screen.unmount();
+});
+
+test('school detail ranges follow midnight, screen focus and app activation', async () => {
+  let now = new Date(2026, 10, 30, 23, 59).getTime();
+  let appStateListener;
+  let removed = false;
+  let ranges;
+  const clock = function TestDate(...args) {
+    return new Date(...(args.length ? args : [now]));
+  };
+  const view = hookHarness(
+    'src/hooks/meal/useMealTimetable.ts',
+    {
+      '../../api/meal': {},
+      '../../query/resources': {
+        useSchoolMealTimetableQueries: (_, mealRange, timetableRange) => {
+          ranges = [Array.from(mealRange), Array.from(timetableRange)];
+          return { mealQuery: {}, timetableQuery: {} };
+        },
+      },
+      'react-native': {
+        AppState: {
+          addEventListener: (_, listener) => {
+            appStateListener = listener;
+            return {
+              remove: () => {
+                removed = true;
+              },
+            };
+          },
+        },
+      },
+    },
+    { Date: clock },
+    'default',
+    ['src/hooks/useCurrentDate.ts', 'src/utils/date.ts']
+  );
+  view.render([], undefined);
+  assert.deepEqual(ranges, [
+    ['2026-11-30', '2026-12-04'],
+    ['2026-11-30', '2026-12-04'],
+  ]);
+  now = new Date(2026, 11, 1).getTime();
+  view.runTimers();
+  assert.deepEqual(ranges, [
+    ['2026-12-01', '2026-12-07'],
+    ['2026-11-30', '2026-12-04'],
+  ]);
+
+  view.blur();
+  now = new Date(2026, 11, 5).getTime();
+  view.focus();
+  assert.deepEqual(ranges, [
+    ['2026-12-07', '2026-12-11'],
+    ['2026-12-07', '2026-12-11'],
+  ]);
+
+  now = new Date(2026, 11, 8).getTime();
+  appStateListener('active');
+  await view.flush();
+  assert.deepEqual(ranges, [
+    ['2026-12-08', '2026-12-14'],
+    ['2026-12-07', '2026-12-11'],
+  ]);
+  view.unmount();
+  view.runTimers();
+  assert.equal(removed, true);
+  assert.equal(view.postUnmountUpdates, 0);
 });
 
 [401, 403, 404, 409, 422].forEach((status) => {

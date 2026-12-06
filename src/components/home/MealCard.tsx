@@ -1,35 +1,30 @@
 /* eslint-disable react/jsx-props-no-spreading */
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Animated, ScrollView, Text, View } from 'react-native';
+import { Animated, ScrollView, Text, View } from 'react-native';
 import type { ChildItem } from '../../api/child';
 import type { MealMenu } from '../../api/meal';
 import colors from '../../constants/colors';
 import useSwipeableCard from '../../hooks/home/useSwipeableCard';
+import MealTimetableQueryContent, {
+  type MealTimetableQueryStatus,
+} from '../meal-timetable/MealTimetableQueryContent';
 import styles from './mealTimetableWidget.styles';
 
 interface Props {
   cardWidth: number;
   items: ChildItem[];
-  meals: MealMenu[][];
-  loading: boolean;
-  error?: boolean;
+  mealsByChildId: ReadonlyMap<number, MealMenu[]>;
+  query: MealTimetableQueryStatus;
   fontScale: number;
 }
 
-const MealCard = ({ cardWidth, items, meals, loading, error = false, fontScale }: Props) => {
+const MealCard = ({ cardWidth, items, mealsByChildId, query, fontScale }: Props) => {
   const { t } = useTranslation();
-  const { activeIdx, isPausedRef, translateX, panResponder } = useSwipeableCard(
-    items.length,
-    cardWidth
-  );
+  const { activeIdx, isPausedRef, translateX, panResponder } = useSwipeableCard(items, cardWidth);
   const activeChild = items[activeIdx];
 
   const renderMenuContent = (menus: MealMenu[]) => {
-    if (loading) {
-      return <ActivityIndicator color={colors.primary[400]} style={styles.loadingIndicator} />;
-    }
-    if (error) return <Text style={styles.emptyText}>{t('common.networkError')}</Text>;
     if (!menus.length) {
       return <Text style={styles.emptyText}>{t('mealTimetable.meal.empty')}</Text>;
     }
@@ -86,29 +81,31 @@ const MealCard = ({ cardWidth, items, meals, loading, error = false, fontScale }
         <View style={styles.divider} />
       </View>
 
-      <View
-        style={styles.menuAreaContainer}
-        {...(items.length > 1 ? panResponder.panHandlers : {})}
-      >
-        <Animated.View
-          style={[
-            styles.slideRow,
-            { width: cardWidth * items.length, transform: [{ translateX }] },
-          ]}
+      <MealTimetableQueryContent query={query}>
+        <View
+          style={styles.menuAreaContainer}
+          {...(items.length > 1 ? panResponder.panHandlers : {})}
         >
-          {items.map((item, index) => (
-            <View key={String(item.id)} style={[{ width: cardWidth }, styles.menuPageContent]}>
-              <ScrollView
-                showsVerticalScrollIndicator={false}
-                nestedScrollEnabled
-                style={styles.scrollArea}
-              >
-                {renderMenuContent(meals[index] ?? [])}
-              </ScrollView>
-            </View>
-          ))}
-        </Animated.View>
-      </View>
+          <Animated.View
+            style={[
+              styles.slideRow,
+              { width: cardWidth * items.length, transform: [{ translateX }] },
+            ]}
+          >
+            {items.map((item) => (
+              <View key={item.id} style={[{ width: cardWidth }, styles.menuPageContent]}>
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  nestedScrollEnabled
+                  style={styles.scrollArea}
+                >
+                  {renderMenuContent(mealsByChildId.get(item.id) ?? [])}
+                </ScrollView>
+              </View>
+            ))}
+          </Animated.View>
+        </View>
+      </MealTimetableQueryContent>
 
       {items.length > 1 && (
         <View style={styles.dotsRow}>

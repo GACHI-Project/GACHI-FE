@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import type { ChildItem } from '../../api/child';
 import type { MealMenu, TimetablePeriod } from '../../api/meal';
 import { getMealsForChild, getPeriodsForChild } from '../../api/meal';
-import { useMealsQuery, useTimetablesQuery } from '../../query/resources';
+import { useSchoolMealTimetableQueries } from '../../query/resources';
 import { fmt, getDisplayWeekDays, getNextWeekdays } from '../../utils/date';
 import useCurrentDate from '../useCurrentDate';
 
@@ -13,60 +13,41 @@ const useMealTimetable = (childItems: ChildItem[], selectedChild: ChildItem | un
   const today = useCurrentDate();
   const weekDays = useMemo(() => getDisplayWeekDays(new Date(`${today}T12:00:00`)), [today]);
   const mealDays = useMemo(() => getNextWeekdays(5, new Date(`${today}T12:00:00`)), [today]);
-  const timetableQuery = useTimetablesQuery(
-    fmt(weekDays[0]),
-    fmt(weekDays[4]),
-    !!childItems.length
+  const { mealQuery, timetableQuery } = useSchoolMealTimetableQueries(
+    childItems,
+    [fmt(mealDays[0]), fmt(mealDays[mealDays.length - 1])],
+    [fmt(weekDays[0]), fmt(weekDays[weekDays.length - 1])]
   );
-  const mealQuery = useMealsQuery(
-    fmt(mealDays[0]),
-    fmt(mealDays[mealDays.length - 1]),
-    !!childItems.length
-  );
-  const schoolTimetables = useMemo(() => timetableQuery.data ?? [], [timetableQuery.data]);
-  const schoolMeals = useMemo(() => mealQuery.data ?? [], [mealQuery.data]);
-  const loading = timetableQuery.isLoading || mealQuery.isLoading;
+  const schoolTimetables = timetableQuery.data;
+  const schoolMeals = mealQuery.data;
 
   const timetableByDay = useMemo((): TimetableDay[] => {
-    if (!selectedChild) return [];
+    if (!selectedChild || !schoolTimetables) return [];
     return weekDays.map((d) => ({
       date: d,
-      periods: getPeriodsForChild(
-        schoolTimetables,
-        selectedChild.officeCode,
-        selectedChild.schoolCode,
-        selectedChild.grade,
-        selectedChild.className ?? null,
-        fmt(d)
-      ),
+      periods: getPeriodsForChild(schoolTimetables, selectedChild, fmt(d)),
     }));
   }, [schoolTimetables, selectedChild, weekDays]);
 
   const mealsByDay = useMemo((): MealDay[] => {
-    if (!selectedChild) return [];
+    if (!selectedChild || !schoolMeals) return [];
     return mealDays.map((d) => ({
       date: d,
-      menus: getMealsForChild(
-        schoolMeals,
-        selectedChild.officeCode,
-        selectedChild.schoolCode,
-        fmt(d)
-      ),
+      menus: getMealsForChild(schoolMeals, selectedChild, fmt(d)),
     }));
   }, [schoolMeals, selectedChild, mealDays]);
 
   const periodCount = useMemo(() => {
     const allPeriods = timetableByDay.flatMap((d) => d.periods.map((p) => p.period));
-    return Math.max(0, ...allPeriods, 6);
+    return Math.max(6, ...allPeriods);
   }, [timetableByDay]);
 
   return {
     timetableByDay,
     mealsByDay,
     periodCount,
-    loading,
-    timetableError: timetableQuery.isError,
-    mealError: mealQuery.isError,
+    timetableQuery,
+    mealQuery,
   };
 };
 

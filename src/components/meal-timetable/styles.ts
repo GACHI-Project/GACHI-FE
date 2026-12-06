@@ -85,11 +85,6 @@ const styles = StyleSheet.create({
     paddingTop: 20,
     paddingBottom: layout.screenPaddingBottom,
   },
-  loadingWrap: {
-    paddingVertical: 60,
-    alignItems: 'center',
-  },
-
   // Timetable
   tableWrap: {
     backgroundColor: colors.text.white,
@@ -264,7 +259,7 @@ const styles = StyleSheet.create({
     color: colors.text.secondary,
     fontSize: 13,
   },
-  noMealText: {
+  emptyText: {
     fontSize: 13,
     fontFamily: fonts.regular,
     color: colors.text.secondary,

@@ -60,7 +60,10 @@ export const useServerQuery = <T>(
         return;
       }
       if (options.enabled !== false && (options.public || scope.authenticated)) {
-        void queryClient.invalidateQueries({ queryKey: JSON.parse(keyHash), exact: true });
+        void queryClient.invalidateQueries(
+          { queryKey: JSON.parse(keyHash), exact: true },
+          { cancelRefetch: false }
+        );
       }
     }, [keyHash, scope.authenticated, options.enabled, options.public])
   );

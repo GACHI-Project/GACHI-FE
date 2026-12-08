@@ -1,0 +1,84 @@
+appId: ${MAESTRO_APP_ID}
+name: Keep the edited calendar date and retry registration
+---
+# Start at the completed scan result so OCR and image capture do not control this test.
+- runFlow: ../common/login.yaml
+- openLink: ${MAESTRO_APP_SCHEME}://scan/result?newsletterId=102
+- extendedWaitUntil:
+    visible:
+      id: scan-result-save
+    timeout: 15000
+- tapOn:
+    id: scan-result-save
+- extendedWaitUntil:
+    visible:
+      id: calendar-preview-field-trip-edit
+    timeout: 15000
+- tapOn:
+    id: calendar-preview-field-trip-edit
+- scrollUntilVisible:
+    element:
+      id: calendar-preview-field-trip-day
+    direction: DOWN
+    timeout: 10000
+- assertVisible:
+    id: calendar-preview-field-trip-day
+    text: '17'
+- tapOn:
+    id: calendar-preview-field-trip-day
+    point: '90%,50%'
+- extendedWaitUntil:
+    visible:
+      id: calendar-preview-field-trip-day
+      focused: true
+    timeout: 10000
+- eraseText: 2
+- inputText: '18'
+- assertVisible:
+    id: calendar-preview-field-trip-day
+    text: '18'
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: calendar-preview-field-trip-confirm
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: calendar-preview-field-trip-confirm
+- tapOn:
+    id: calendar-register
+    enabled: true
+- extendedWaitUntil:
+    visible: '등록 실패'
+    timeout: 15000
+- tapOn:
+    id: 'android:id/button1'
+- scrollUntilVisible:
+    element:
+      id: calendar-preview-field-trip-edit
+    direction: UP
+    timeout: 10000
+- tapOn:
+    id: calendar-preview-field-trip-edit
+- scrollUntilVisible:
+    element:
+      id: calendar-preview-field-trip-day
+    direction: DOWN
+    timeout: 10000
+- assertVisible:
+    id: calendar-preview-field-trip-day
+    text: '18'
+- scrollUntilVisible:
+    element:
+      id: calendar-preview-field-trip-confirm
+    direction: DOWN
+    timeout: 10000
+- tapOn:
+    id: calendar-preview-field-trip-confirm
+- tapOn:
+    id: calendar-register
+    enabled: true
+- extendedWaitUntil:
+    visible:
+      id: calendar-register-success
+    timeout: 15000

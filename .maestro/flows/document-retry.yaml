@@ -1,0 +1,21 @@
+appId: ${MAESTRO_APP_ID}
+name: Retry the first failed document list request
+---
+- runFlow: ../common/login.yaml
+- tapOn:
+    id: tab-document
+- extendedWaitUntil:
+    visible:
+      id: document-load-retry
+    timeout: 20000
+- assertVisible: '네트워크 오류가 발생했어요\. 다시 시도해주세요\.'
+- assertNotVisible:
+    id: document-card-101
+- tapOn:
+    id: document-load-retry
+- extendedWaitUntil:
+    visible:
+      id: document-card-101
+    timeout: 15000
+- assertNotVisible:
+    id: document-load-retry

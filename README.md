@@ -93,7 +93,7 @@ gachi-app/
 
 ### 사전 요구사항
 
-- Node.js 18 이상
+- Node.js 22 (CI와 동일)
 - Expo CLI (`npm install -g expo-cli`)
 - 실기기: [Expo Go](https://expo.dev/client) 앱 설치
 
@@ -119,9 +119,16 @@ npm run ios
 
 ```bash
 npm run lint
-npm run lint:fix
-npm run format
+npm run typecheck
+npm test
+npm run format:check
 ```
+
+`npm test`는 CI와 로컬에서 `tests/` 하위의 `*.test.cjs` 파일을 모두 실행합니다.
+새 테스트를 같은 위치와 이름 규칙으로 추가하면 별도 등록 없이 CI에 포함됩니다.
+실행할 테스트 파일이 없으면 명령이 실패합니다.
+레이아웃만 확인하려면 `npm run test:layout`을 실행합니다.
+자동 수정에는 `npm run lint:fix`와 `npm run format`을 사용합니다.
 
 ### API 환경 설정
 
@@ -134,7 +141,7 @@ HTTP 클라이언트·토큰·세션 정리의 책임과 검증 방법은 [HTTP�
 
 서버 데이터의 조회·캐시·갱신 규칙은 [서버 상태 관리](src/query/README.md)를 참고하세요.
 Sentry 환경 설정과 성능 측정 절차는 [스캔 오류 추적과 성능 측정](docs/scan-observability.md)을 참고하세요.
-전체 회귀 테스트는 `npm test`로 실행합니다. NetInfo 추가 후에는 개발 클라이언트를 다시 빌드해야 합니다.
+NetInfo 추가 후에는 개발 클라이언트를 다시 빌드해야 합니다.
 
 ---
 

@@ -5,6 +5,7 @@ import colors from '../../constants/colors';
 import fonts from '../../constants/fonts';
 
 interface AuthInputProps {
+  testID?: string;
   label: string;
   value: string;
   onChangeText: (text: string) => void;
@@ -19,6 +20,7 @@ interface AuthInputProps {
 const AuthInput = forwardRef<TextInput, AuthInputProps>(
   (
     {
+      testID,
       label,
       value,
       onChangeText,
@@ -38,6 +40,7 @@ const AuthInput = forwardRef<TextInput, AuthInputProps>(
         <Text style={styles.label}>{label}</Text>
         <TextInput
           ref={ref}
+          testID={testID}
           style={styles.input}
           value={value}
           onChangeText={onChangeText}

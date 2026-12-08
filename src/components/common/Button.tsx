@@ -3,14 +3,16 @@ import colors from '../../constants/colors';
 import fonts from '../../constants/fonts';
 
 interface ButtonProps {
+  testID?: string;
   label: string;
   onPress: () => void;
   disabled?: boolean;
   style?: ViewStyle;
 }
 
-export const PrimaryButton = ({ label, onPress, disabled = false, style }: ButtonProps) => (
+export const PrimaryButton = ({ label, onPress, disabled = false, style, testID }: ButtonProps) => (
   <TouchableOpacity
+    testID={testID}
     style={[styles.primary, disabled && styles.primaryDisabled, style]}
     onPress={onPress}
     disabled={disabled}
@@ -20,8 +22,15 @@ export const PrimaryButton = ({ label, onPress, disabled = false, style }: Butto
   </TouchableOpacity>
 );
 
-export const SecondaryButton = ({ label, onPress, disabled = false, style }: ButtonProps) => (
+export const SecondaryButton = ({
+  label,
+  onPress,
+  disabled = false,
+  style,
+  testID,
+}: ButtonProps) => (
   <TouchableOpacity
+    testID={testID}
     style={[styles.secondary, disabled && styles.secondaryDisabled, style]}
     onPress={onPress}
     disabled={disabled}

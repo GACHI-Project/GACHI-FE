@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { createServer } = require('node:http');
 const { Readable } = require('node:stream');
+const { setTimeout: delay } = require('node:timers/promises');
 const { isDeepStrictEqual } = require('node:util');
 
 const createdAt = '2026-05-01T09:00:00Z';
@@ -50,6 +51,8 @@ const invalid = () => error(400, 'E2E_UNEXPECTED_INPUT');
 const readBody = (request) => new Response(Readable.toWeb(request)).json();
 
 const createFixture = ({ scenario, loginId, password }) => {
+  const { promise: checklistReadAfterWrite, resolve: recordChecklistRead } =
+    Promise.withResolvers();
   const state = {
     session: null,
     loggedOut: false,
@@ -58,7 +61,6 @@ const createFixture = ({ scenario, loginId, password }) => {
     detailRead: false,
     summaryRead: false,
     checklistCompleted: false,
-    checklistReadAfterWrite: false,
     correctedDate: event.extractedDate,
     dateWrites: 0,
     calendarPosts: 0,
@@ -167,9 +169,11 @@ const createFixture = ({ scenario, loginId, password }) => {
         return ok({ topics: [] });
       case 'GET /api/v1/newsletters/101/cultural-guides':
         return ok({ guides: [] });
-      case 'GET /api/v1/newsletters/101/checklist':
-        if (state.checklistCompleted) state.checklistReadAfterWrite = true;
-        return ok({ items: [{ ...checklist, isCompleted: state.checklistCompleted }] });
+      case 'GET /api/v1/newsletters/101/checklist': {
+        const isCompleted = state.checklistCompleted;
+        const onSent = isCompleted ? () => recordChecklistRead(true) : undefined;
+        return [...ok({ items: [{ ...checklist, isCompleted }] }), onSent];
+      }
       case 'PATCH /api/v1/checklists/301/complete': {
         const body = await readBody(request);
         if (typeof body.isCompleted !== 'boolean') return invalid();
@@ -211,7 +215,8 @@ const createFixture = ({ scenario, loginId, password }) => {
     }
   };
 
-  const verify = () => {
+  const verify = async ({ signal, timeoutMs = 15_000 } = {}) => {
+    signal?.throwIfAborted();
     switch (scenario) {
       case 'auth':
         assert.equal(state.loggedOut, true, 'The server must receive logout');
@@ -219,9 +224,21 @@ const createFixture = ({ scenario, loginId, password }) => {
       case 'document-summary':
         assert.ok(state.listSuccesses && state.detailRead && state.summaryRead);
         break;
-      case 'checklist':
-        assert.ok(state.checklistCompleted && state.checklistReadAfterWrite);
+      case 'checklist': {
+        const timer = new AbortController();
+        const waitSignal = signal ? AbortSignal.any([signal, timer.signal]) : timer.signal;
+        try {
+          const read = await Promise.race([
+            checklistReadAfterWrite,
+            delay(timeoutMs, false, { signal: waitSignal }),
+          ]);
+          assert.ok(read, 'Timed out waiting for a completed checklist response after the PATCH');
+          assert.equal(state.checklistCompleted, true, 'The checklist item must remain completed');
+        } finally {
+          timer.abort();
+        }
         break;
+      }
       case 'calendar-register':
         assert.equal(state.dateWrites, 1, 'A successful date edit must be sent once');
         assert.equal(state.calendarPosts, 2, 'Register must fail once and succeed on retry');
@@ -243,9 +260,11 @@ const createFixtureServer = ({ report = () => {}, ...options }) => {
   const { handle, verify } = createFixture(options);
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
-    const [status, body] = await handle(request, url).catch(() => invalid());
+    const [status, body, onSent] = await handle(request, url).catch(() => invalid());
     report(`${request.method} ${url.pathname} ${status}`);
-    response.writeHead(status, { 'Content-Type': 'application/json' }).end(JSON.stringify(body));
+    response
+      .writeHead(status, { 'Content-Type': 'application/json' })
+      .end(JSON.stringify(body), onSent);
   });
   return { server, verify };
 };

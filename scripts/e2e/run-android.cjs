@@ -96,7 +96,7 @@ const runFlow = async (serial, scenario, directory, signal) => {
       },
       signal
     );
-    verify();
+    await verify({ signal });
   } finally {
     try {
       if (forwarded) adb('reverse', '--remove', devicePort);

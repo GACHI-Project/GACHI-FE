@@ -13,7 +13,11 @@ const withApi = async (scenario, exercise) => {
       method,
       headers: token ? { authorization: `Bearer ${token}` } : {},
     });
-    const [status, result] = await handle(incoming, new URL(`http://localhost/api/v1${route}`));
+    const [status, result, onSent] = await handle(
+      incoming,
+      new URL(`http://localhost/api/v1${route}`)
+    );
+    onSent?.();
     return new Response(JSON.stringify(result), { status });
   };
   assert.equal((await request('/newsletters')).status, 401);
@@ -32,7 +36,7 @@ test('Maestro fixtures revoke authentication at logout', async () => {
     const response = await request('/auth/logout', { method: 'POST', body: { refreshToken } });
     assert.equal(response.status, 200);
     assert.equal((await request('/users/me')).status, 401);
-    verify();
+    await verify();
   });
 });
 
@@ -46,7 +50,7 @@ test('Maestro document retry exhausts the automatic retries before recovery', as
     const { result } = await retry.json();
     assert.equal(retry.status, 200);
     assert.equal(result.newsletters[0].newsletterId, 101);
-    verify();
+    await verify();
   });
 });
 
@@ -63,10 +67,23 @@ test('Maestro checklist writes persist only within the current fixture server', 
       body: { isCompleted: true },
     });
     assert.equal(change.status, 200);
+    const verification = verify();
     assert.equal(await getChecklist(request), true);
-    verify();
+    await verification;
   });
   await withApi('checklist', async (request) => assert.equal(await getChecklist(request), false));
+});
+
+test('Maestro checklist verification times out if the updated state is never read', async () => {
+  await withApi('checklist', async (request, _session, verify) => {
+    await request('/newsletters/101/checklist');
+    const change = await request('/checklists/301/complete', {
+      method: 'PATCH',
+      body: { isCompleted: true },
+    });
+    assert.equal(change.status, 200);
+    await assert.rejects(verify({ timeoutMs: 0 }), /waiting for a completed checklist response/);
+  });
 });
 
 test('Maestro calendar fixture preserves PATCH and accepts the retried POST', async () => {
@@ -91,6 +108,6 @@ test('Maestro calendar fixture preserves PATCH and accepts the retried POST', as
     const preview = await request(`${calendar}/preview`);
     assert.equal((await preview.json()).result.events[0].startAt, correctedDate);
     assert.equal((await post()).status, 200);
-    verify();
+    await verify();
   });
 });

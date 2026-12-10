@@ -1,11 +1,11 @@
-import { View, Text, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import CalendarQueryNotices, { type CalendarQueryState } from './CalendarQueryNotices';
 import MonthCalendar from './MonthCalendar';
 import EventCard from './EventCard';
 import SchoolScheduleRow from './SchoolScheduleRow';
 import type { SchoolDisplayEntry } from '../../hooks/calendar/useCalendarEvents';
 import type { CalendarEvent } from '../../api/calendar';
-import colors from '../../constants/colors';
 import styles from './styles';
 
 const formatDayLabel = (dateStr: string, locale: string) => {
@@ -21,9 +21,9 @@ interface Props {
   today: string;
   selectedDate: string;
   markedDatesMap: Record<string, { dots: { key: string; color: string }[] }>;
-  isLoading: boolean;
-  isDailyLoading: boolean;
-  dailyEventsError: boolean;
+  markersQuery: CalendarQueryState;
+  dailyQuery: CalendarQueryState;
+  schoolQuery: CalendarQueryState;
   dayEvents: CalendarEvent[];
   daySchoolSchedules: SchoolDisplayEntry[];
   expandedIds: Set<number>;
@@ -42,9 +42,9 @@ const MonthViewContent = ({
   today,
   selectedDate,
   markedDatesMap,
-  isLoading,
-  isDailyLoading,
-  dailyEventsError,
+  markersQuery,
+  dailyQuery,
+  schoolQuery,
   dayEvents,
   daySchoolSchedules,
   expandedIds,
@@ -77,48 +77,39 @@ const MonthViewContent = ({
       />
 
       <Text style={styles.dayLabel}>{formatDayLabel(selectedDate, i18n.language)}</Text>
-      {isLoading ? (
-        <View style={styles.loadingContainerInline}>
-          <ActivityIndicator size="large" color={colors.primary[400]} />
-        </View>
-      ) : (
-        <View style={styles.listContent}>
-          {isDailyLoading && <ActivityIndicator size="small" color={colors.primary[400]} />}
-          {!isDailyLoading && dailyEventsError && (
-            <Text style={styles.emptyText} accessibilityRole="alert">
-              {t('calendar.dailyLoadFailed')}
-            </Text>
-          )}
-          {!isDailyLoading &&
-            !dailyEventsError &&
-            daySchoolSchedules.length === 0 &&
-            dayEvents.length === 0 && (
-              <Text style={styles.emptyText}>{t('calendar.emptyDay')}</Text>
-            )}
-          {!isDailyLoading &&
-            daySchoolSchedules.map((entry: SchoolDisplayEntry) => (
-              <SchoolScheduleRow
-                key={`${entry.item.date}-${entry.item.eventName}-${entry.schoolGroupKey ?? entry.type}`}
-                item={entry.item}
-                type={entry.type}
-                childNames={entry.childNames}
-              />
-            ))}
-          {!isDailyLoading &&
-            dayEvents.map((event: CalendarEvent) => (
-              <EventCard
-                key={event.eventId}
-                event={event}
-                today={today}
-                expanded={expandedIds.has(event.eventId)}
-                isPast={selectedDate < today}
-                onToggleExpand={() => onToggleExpand(event.eventId)}
-                onToggleCheck={(checklistId) => onToggleCheck(event.eventId, checklistId)}
-                onDeleteRequest={() => onDeleteRequest(event.eventId)}
-              />
-            ))}
-        </View>
-      )}
+      <View style={styles.listContent}>
+        <CalendarQueryNotices
+          entries={[
+            { query: dailyQuery, messageKey: 'calendar.dailyLoadFailed' },
+            { query: schoolQuery, messageKey: 'calendar.schoolSchedulesLoadFailed' },
+            { query: markersQuery, messageKey: 'calendar.markersLoadFailed' },
+          ]}
+        />
+        {dailyQuery.isSuccess &&
+          schoolQuery.isSuccess &&
+          daySchoolSchedules.length === 0 &&
+          dayEvents.length === 0 && <Text style={styles.emptyText}>{t('calendar.emptyDay')}</Text>}
+        {daySchoolSchedules.map((entry: SchoolDisplayEntry) => (
+          <SchoolScheduleRow
+            key={`${entry.item.date}-${entry.item.eventName}-${entry.schoolGroupKey ?? entry.type}`}
+            item={entry.item}
+            type={entry.type}
+            childNames={entry.childNames}
+          />
+        ))}
+        {dayEvents.map((event: CalendarEvent) => (
+          <EventCard
+            key={event.eventId}
+            event={event}
+            today={today}
+            expanded={expandedIds.has(event.eventId)}
+            isPast={selectedDate < today}
+            onToggleExpand={() => onToggleExpand(event.eventId)}
+            onToggleCheck={(checklistId) => onToggleCheck(event.eventId, checklistId)}
+            onDeleteRequest={() => onDeleteRequest(event.eventId)}
+          />
+        ))}
+      </View>
     </ScrollView>
   );
 };

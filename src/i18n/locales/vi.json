@@ -631,7 +631,10 @@
     }
   },
   "calendar": {
-    "dailyLoadFailed": "Không thể tải lịch cho ngày đã chọn. Vui lòng thử lại.",
+    "dailyLoadFailed": "Không thể tải lịch cho ngày đã chọn.",
+    "weeklyLoadFailed": "Không thể tải lịch cho tuần này.",
+    "schoolSchedulesLoadFailed": "Không thể tải lịch của trường.",
+    "markersLoadFailed": "Không thể tải các dấu sự kiện trong tháng này.",
     "title": "Lịch",
     "emptyWeek": "Tuần này không có lịch",
     "emptyDay": "Không có lịch nào được đăng ký",

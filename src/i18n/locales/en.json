@@ -623,7 +623,10 @@
     }
   },
   "calendar": {
-    "dailyLoadFailed": "Could not load events for the selected date. Please try again.",
+    "dailyLoadFailed": "Could not load events for the selected date.",
+    "weeklyLoadFailed": "Could not load events for this week.",
+    "schoolSchedulesLoadFailed": "Could not load school schedules.",
+    "markersLoadFailed": "Could not load event markers for this month.",
     "title": "Calendar",
     "emptyWeek": "No events this week",
     "emptyDay": "No events scheduled",

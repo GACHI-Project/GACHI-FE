@@ -8,9 +8,10 @@ interface Props {
   loading?: boolean;
   retrying?: boolean;
   onRetry?: () => void;
+  retryAccessibilityLabel?: string;
 }
 
-const QueryNotice = ({ message, loading, retrying, onRetry }: Props) => {
+const QueryNotice = ({ message, loading, retrying, onRetry, retryAccessibilityLabel }: Props) => {
   const { t } = useTranslation();
   return (
     <View style={styles.container}>
@@ -25,6 +26,7 @@ const QueryNotice = ({ message, loading, retrying, onRetry }: Props) => {
           onPress={onRetry}
           disabled={loading || retrying}
           accessibilityRole="button"
+          accessibilityLabel={retryAccessibilityLabel}
           style={styles.retry}
         >
           <Text style={styles.retryText}>{t('common.retry')}</Text>

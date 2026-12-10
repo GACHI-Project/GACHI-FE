@@ -623,7 +623,10 @@
     }
   },
   "calendar": {
-    "dailyLoadFailed": "无法加载所选日期的日程，请重试。",
+    "dailyLoadFailed": "无法加载所选日期的日程。",
+    "weeklyLoadFailed": "无法加载本周的日程。",
+    "schoolSchedulesLoadFailed": "无法加载学校日程。",
+    "markersLoadFailed": "无法加载本月的日程标记。",
     "title": "日历",
     "emptyWeek": "本周没有日程",
     "emptyDay": "没有已添加的日程",

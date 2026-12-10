@@ -27,11 +27,6 @@ export default StyleSheet.create({
     borderColor: colors.primary[400],
   },
 
-  loadingContainerInline: {
-    paddingVertical: 60,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   scrollTopButton: {
     position: 'absolute',
     right: 20,

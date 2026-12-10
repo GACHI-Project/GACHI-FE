@@ -1,0 +1,19 @@
+// Expo SDK 55 and Reanimated read the legacy CMake path for the Worklets library.
+gradle.projectsEvaluated {
+    if (gradle.parent != null) return
+
+    def root = gradle.rootProject
+    def worklets = root.project(':react-native-worklets')
+    def mergedLibs = worklets.tasks.named('mergeReleaseNativeLibs')
+    def stageLibrary = worklets.tasks.register('stageReleaseWorkletsLibrary', Copy) {
+        from(mergedLibs.flatMap { it.outputDir.dir('lib') }) {
+            include '**/libworklets.so'
+        }
+        into(worklets.layout.buildDirectory.dir('intermediates/cmake/release/obj'))
+    }
+
+    [':expo-modules-core', ':react-native-reanimated'].each { name ->
+        root.project(name).tasks.matching { it.name.startsWith('buildCMakeRelWithDebInfo') }
+            .configureEach { dependsOn(stageLibrary) }
+    }
+}

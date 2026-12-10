@@ -1,0 +1,21 @@
+appId: ${MAESTRO_APP_ID}
+name: Password login and logout
+---
+- runFlow: ../common/login.yaml
+- tapOn:
+    id: tab-profile
+- scrollUntilVisible:
+    element:
+      id: profile-logout
+    direction: DOWN
+    timeout: 15000
+- tapOn:
+    id: profile-logout
+- tapOn:
+    id: profile-logout-confirm
+- extendedWaitUntil:
+    visible:
+      id: login-id
+    timeout: 15000
+- assertNotVisible:
+    id: tab-profile

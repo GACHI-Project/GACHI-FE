@@ -22,7 +22,12 @@ const DocumentCard = ({ item, onPress }: DocumentCardProps) => {
   const isPaused = item.status === 'PAUSED';
 
   return (
-    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.75}>
+    <TouchableOpacity
+      testID={`document-card-${item.id}`}
+      style={styles.card}
+      onPress={onPress}
+      activeOpacity={0.75}
+    >
       <View style={[styles.colorBar, { backgroundColor: item.calendarColor }]} />
 
       <View style={[styles.iconBox, { backgroundColor: hexToRgba(item.calendarColor, 0.3) }]}>

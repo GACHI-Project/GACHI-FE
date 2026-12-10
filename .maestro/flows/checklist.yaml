@@ -1,0 +1,28 @@
+appId: ${MAESTRO_APP_ID}
+name: Checklist completion survives reopening a document
+---
+- runFlow: ../common/login.yaml
+- tapOn:
+    id: tab-document
+- runFlow: ../common/open-document.yaml
+- tapOn:
+    id: newsletter-tab-checklist
+- extendedWaitUntil:
+    visible:
+      id: checklist-toggle-301
+      checked: false
+    timeout: 15000
+- tapOn:
+    id: checklist-toggle-301
+- assertVisible:
+    id: checklist-toggle-301
+    checked: true
+- pressKey: Back
+- runFlow: ../common/open-document.yaml
+- tapOn:
+    id: newsletter-tab-checklist
+- extendedWaitUntil:
+    visible:
+      id: checklist-toggle-301
+      checked: true
+    timeout: 15000

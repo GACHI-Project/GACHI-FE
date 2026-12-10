@@ -45,6 +45,7 @@ const DocumentScreen = () => {
     if (loadError)
       return (
         <QueryNotice
+          retryTestID="document-load-retry"
           onRetry={() => {
             void retry();
           }}

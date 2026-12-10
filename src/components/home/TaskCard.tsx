@@ -23,42 +23,32 @@ const TaskCard = () => {
   const error = query.isError;
   const mutate = useApiMutation(changeChecklist);
   const [pendingIds, setPendingIds] = useState<Record<number, boolean>>({});
-  const checked = Object.fromEntries(items.map((item) => [item.checklistId, item.isCompleted]));
 
-  const colorMap = useMemo(() => {
-    const map: Record<string, string> = {};
-    children.forEach((c) => {
-      map[c.name] = c.colorCode;
-    });
-    return map;
-  }, [children]);
+  const colorMap = useMemo(
+    () => new Map(children.map(({ name, colorCode }) => [name, colorCode])),
+    [children]
+  );
 
   const total = items.length;
   const visibleItems = items.slice(0, VISIBLE_COUNT);
   const hiddenCount = Math.max(total - VISIBLE_COUNT, 0);
 
-  const distinctChildNames = useMemo(() => {
-    const seen = new Set<string>();
-    const result: string[] = [];
-    items.forEach((item) => {
-      if (!seen.has(item.childName)) {
-        seen.add(item.childName);
-        result.push(item.childName);
-      }
+  const childCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    items.forEach(({ childName }) => {
+      if (childName) counts.set(childName, (counts.get(childName) ?? 0) + 1);
     });
-    return result;
+    return counts;
   }, [items]);
 
   const summaryDesc = useMemo(() => {
     if (total === 0) return t('home.taskCard.todayEmpty');
-    const grouped: Record<string, number> = {};
-    items.forEach((item) => {
-      grouped[item.childName] = (grouped[item.childName] ?? 0) + 1;
-    });
-    return `${Object.entries(grouped)
-      .map(([name, count]) => t('home.taskCard.childCount', { name, count }))
-      .join(' · ')} ${t('home.taskCard.remaining')}`;
-  }, [items, t, total]);
+    if (childCounts.size === 0) return '';
+    const counts = Array.from(childCounts, ([name, count]) =>
+      t('home.taskCard.childCount', { name, count })
+    );
+    return `${counts.join(' · ')} ${t('home.taskCard.remaining')}`;
+  }, [childCounts, t, total]);
 
   const { todayMonth, todayDay } = useMemo(() => {
     const now = new Date(`${today}T12:00:00`);
@@ -100,9 +90,9 @@ const TaskCard = () => {
       <TodoItem
         key={item.checklistId}
         item={item}
-        isChecked={!!checked[item.checklistId]}
+        isChecked={item.isCompleted ?? false}
         isPending={!!pendingIds[item.checklistId]}
-        childColor={colorMap[item.childName] ?? colors.primary[300]}
+        childColor={colorMap.get(item.childName ?? '') ?? colors.primary[300]}
         showDivider={index < visibleItems.length - 1}
         onToggle={toggleCheck}
       />
@@ -122,16 +112,18 @@ const TaskCard = () => {
         </View>
         <View style={styles.summaryTexts}>
           <Text style={styles.summaryTitle}>{summaryTitle}</Text>
-          {!loading && !error && <Text style={styles.summaryDesc}>{summaryDesc}</Text>}
+          {!loading && !error && !!summaryDesc && (
+            <Text style={styles.summaryDesc}>{summaryDesc}</Text>
+          )}
         </View>
-        {distinctChildNames.length > 0 && (
+        {childCounts.size > 0 && (
           <View style={styles.childCircles}>
-            {distinctChildNames.map((name, index) => (
+            {Array.from(childCounts.keys(), (name, index) => (
               <View
                 key={name}
                 style={[
                   styles.childCircle,
-                  { backgroundColor: colorMap[name] ?? colors.primary[300] },
+                  { backgroundColor: colorMap.get(name) ?? colors.primary[300] },
                   index > 0 && styles.childCircleOverlap,
                 ]}
               />

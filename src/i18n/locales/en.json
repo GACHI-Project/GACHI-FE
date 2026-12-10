@@ -872,6 +872,7 @@
     "loadFailed": "Failed to load questions.",
     "searchHint": "Type to search.",
     "searchEmpty": "No results found.",
+    "searchFailed": "Could not load search results.",
     "answerFailed": "Failed to load answer. Please try again."
   },
   "chat": {

@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -13,12 +13,15 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Header from '../../src/components/common/Header';
+import QueryNotice from '../../src/components/common/QueryNotice';
+import GuideFaqAnswer from '../../src/components/guide/GuideFaqAnswer';
 import colors from '../../src/constants/colors';
 import layout from '../../src/constants/layout';
 import styles from '../../src/styles/guide/guideScreen';
 import useGuideData from '../../src/hooks/guide/useGuideData';
 import useGuideSearch from '../../src/hooks/guide/useGuideSearch';
 import useGuideFaqExpand from '../../src/hooks/guide/useGuideFaqExpand';
+import { hasBlockingQueryError } from '../../src/query/state';
 
 const CATEGORY_EMOJIS = [
   ['📄', '📅', '🏫', '🍱'],
@@ -63,15 +66,20 @@ const GuideScreen = () => {
   const searchInputRef = useRef<TextInput>(null);
 
   const { categories, popularFaqs, loading, loadError } = useGuideData();
-  const { searchResults, searchLoading } = useGuideSearch(searchQuery);
-  const { expandedId, answerCache, loadingDetailId, handleExpand, clearExpand } =
-    useGuideFaqExpand();
+  const { search, query, isDebouncing } = useGuideSearch(searchQuery);
+  const { expandedId, detailQuery, handleExpand, clearExpand } = useGuideFaqExpand();
 
   const categoryMap = new Map<string, number>(categories.map((c) => [c.category, c.count]));
 
+  useEffect(() => {
+    if (!isSearching) return undefined;
+    const timer = setTimeout(() => searchInputRef.current?.focus(), 100);
+    return () => clearTimeout(timer);
+  }, [isSearching]);
+
   const openSearch = () => {
+    clearExpand();
     setIsSearching(true);
-    setTimeout(() => searchInputRef.current?.focus(), 100);
   };
 
   const closeSearch = () => {
@@ -86,20 +94,37 @@ const GuideScreen = () => {
   };
 
   const renderSearchContent = () => {
-    if (searchLoading) {
-      return <ActivityIndicator color={colors.primary[400]} style={styles.searchSpinner} />;
-    }
-    if (!searchQuery.trim()) {
+    if (!search) {
       return <Text style={styles.searchEmptyText}>{t('guide.searchHint')}</Text>;
     }
-    if (searchResults.length === 0) {
+    if (isDebouncing || query.isLoading) {
+      return <QueryNotice loading />;
+    }
+    if (query.isPaused && query.data === undefined) {
+      return <QueryNotice loading message={t('common.waitingConnection')} />;
+    }
+    if (query.isSuccess && query.data.length === 0) {
       return <Text style={styles.searchEmptyText}>{t('guide.searchEmpty')}</Text>;
     }
+
+    const showResults = !!query.data?.length && !hasBlockingQueryError(query);
+    const notice = query.error && (
+      <QueryNotice
+        message={t(showResults ? 'common.refreshFailed' : 'guide.searchFailed')}
+        onRetry={() => {
+          void query.refetch({ cancelRefetch: false });
+        }}
+        retrying={query.isFetching || query.isPaused}
+      />
+    );
+    if (!showResults) return notice;
+
     return (
       <FlatList
-        data={searchResults}
+        data={query.data}
         keyExtractor={(item) => String(item.faqId)}
-        extraData={{ expandedId, answerCache, loadingDetailId }}
+        ListHeaderComponent={notice}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           styles.searchResultsList,
@@ -107,31 +132,16 @@ const GuideScreen = () => {
         ]}
         renderItem={({ item }) => {
           const expanded = expandedId === item.faqId;
-          const answer = answerCache[item.faqId];
-          const detailLoading = loadingDetailId === item.faqId;
-
-          let answerContent = null;
-          if (expanded) {
-            if (detailLoading) {
-              answerContent = (
-                <ActivityIndicator color={colors.primary[400]} style={styles.detailSpinner} />
-              );
-            } else if (answer !== undefined) {
-              answerContent = <Text style={styles.searchResultAnswer}>{answer}</Text>;
-            } else {
-              answerContent = (
-                <Text style={styles.searchResultAnswer}>{t('guide.answerFailed')}</Text>
-              );
-            }
-          }
 
           return (
-            <TouchableOpacity
-              style={[styles.searchResultCard, expanded && styles.searchResultCardExpanded]}
-              activeOpacity={0.85}
-              onPress={() => handleExpand(item.faqId)}
-            >
-              <View style={styles.searchResultHeader}>
+            <View style={[styles.searchResultCard, expanded && styles.searchResultCardExpanded]}>
+              <TouchableOpacity
+                style={styles.searchResultHeader}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityState={{ expanded }}
+                onPress={() => handleExpand(item.faqId)}
+              >
                 <Text style={styles.qaLabel}>Q.</Text>
                 <Text
                   style={[
@@ -146,14 +156,14 @@ const GuideScreen = () => {
                   size={18}
                   color={expanded ? colors.primary[400] : colors.gray[300]}
                 />
-              </View>
+              </TouchableOpacity>
               {expanded && (
                 <>
                   <View style={styles.searchResultDivider} />
-                  {answerContent}
+                  <GuideFaqAnswer query={detailQuery} textStyle={styles.searchResultAnswer} />
                 </>
               )}
-            </TouchableOpacity>
+            </View>
           );
         }}
       />
@@ -223,18 +233,34 @@ const GuideScreen = () => {
             {loading ? (
               <ActivityIndicator color={colors.primary[400]} style={styles.detailSpinner} />
             ) : (
-              popularFaqs.map((faq) => (
-                <TouchableOpacity
-                  key={faq.faqId}
-                  style={styles.popularCard}
-                  activeOpacity={0.7}
-                  onPress={() => {}}
-                >
-                  <Text style={styles.popularQ}>Q.</Text>
-                  <Text style={styles.popularText}>{faq.question}</Text>
-                  <Ionicons name="arrow-forward" size={16} color={colors.gray[300]} />
-                </TouchableOpacity>
-              ))
+              popularFaqs.map((faq) => {
+                const expanded = expandedId === faq.faqId;
+                return (
+                  <View key={faq.faqId} style={styles.popularCard}>
+                    <TouchableOpacity
+                      style={styles.popularHeader}
+                      activeOpacity={0.7}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded }}
+                      onPress={() => handleExpand(faq.faqId)}
+                    >
+                      <Text style={styles.popularQ}>Q.</Text>
+                      <Text style={styles.popularText}>{faq.question}</Text>
+                      <Ionicons
+                        name={expanded ? 'chevron-up' : 'chevron-down'}
+                        size={16}
+                        color={expanded ? colors.primary[400] : colors.gray[300]}
+                      />
+                    </TouchableOpacity>
+                    {expanded && (
+                      <>
+                        <View style={styles.searchResultDivider} />
+                        <GuideFaqAnswer query={detailQuery} textStyle={styles.searchResultAnswer} />
+                      </>
+                    )}
+                  </View>
+                );
+              })
             )}
           </View>
 

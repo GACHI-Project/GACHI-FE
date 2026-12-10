@@ -1,7 +1,7 @@
 /* eslint-env node */
 const assert = require('node:assert/strict');
 const { test, afterEach } = require('node:test');
-const { onlineManager } = require('@tanstack/react-query');
+const { onlineManager, QueryObserver } = require('@tanstack/react-query');
 const { hookHarness, queuedApi } = require('./helpers/hookHarness.cjs');
 const { queryRuntime } = require('./helpers/queryRuntime.cjs');
 
@@ -56,6 +56,7 @@ const ui = (r, prefix = '../../src/') => {
         [
           'View',
           'Text',
+          'TextInput',
           'TouchableOpacity',
           'ScrollView',
           'FlatList',
@@ -438,8 +439,9 @@ test('manual class names survive pending and failed refetches until a successful
       ...ui(r),
       'expo-router': { useLocalSearchParams: () => ({ categoryEnum: 'MEALS', category: 'Meals' }) },
       '../../src/api/schoolGuide': {},
+      '../../src/components/guide/GuideFaqAnswer': { default: 'GuideFaqAnswer' },
       '../../src/query/hooks': { useServerQuery: () => query },
-      '../../src/hooks/guide/useGuideFaqExpand': { default: () => ({ answerCache: {} }) },
+      '../../src/hooks/guide/useGuideFaqExpand': { default: () => ({ expandedId: null }) },
       '../../src/styles/guide/categoryScreen': { default: {} },
     });
     runner.render();
@@ -451,6 +453,221 @@ test('manual class names survive pending and failed refetches until a successful
     notice.props.onRetry();
     assert.equal(retries, 1);
     runner.unmount();
+  });
+});
+
+const guideQuestion = { faqId: 17, category: 'MEALS', question: 'Where do students eat?' };
+
+const setupGuide = () => {
+  const r = setup();
+  const detail = queuedApi();
+  const search = queuedApi();
+  r.session.markSessionAuthenticated(r.session.getSessionVersion());
+  const screen = hookHarness(
+    'app/guide/index.tsx',
+    (react, isFocused) => ({
+      ...ui(r),
+      '@react-navigation/native': { useIsFocused: isFocused },
+      '@tanstack/react-query': {
+        useQuery: (options, client) => {
+          const [observer] = react.useState(() => new QueryObserver(client, options));
+          const result = observer.getOptimisticResult({
+            ...options,
+            _optimisticResults: 'optimistic',
+          });
+          react.useEffect(() => observer.setOptions(options), [observer, options]);
+          react.useEffect(() => observer.subscribe(() => {}), [observer]);
+          return result;
+        },
+      },
+      '../utils/authSession': r.session,
+      './client': r.load('src/query/client.ts'),
+      './options': r.load('src/query/options.ts'),
+      '../../api/schoolGuide': {
+        getSchoolGuideFaqs: search.request,
+        getSchoolGuideFaqDetail: detail.request,
+      },
+      '../../src/components/guide/GuideFaqAnswer': { default: 'GuideFaqAnswer' },
+      '../../src/hooks/guide/useGuideData': {
+        default: () => ({ categories: [], popularFaqs: [guideQuestion], loading: false }),
+      },
+      '../../src/styles/guide/guideScreen': { default: {} },
+    }),
+    {},
+    'default',
+    [
+      'src/hooks/guide/useGuideFaqExpand.ts',
+      'src/hooks/guide/useGuideSearch.ts',
+      'src/query/hooks.ts',
+    ]
+  );
+  const openSearch = () =>
+    elements(screen.render(), 'TouchableOpacity')
+      .find((button) => button.props.accessibilityRole === 'search')
+      .props.onPress();
+  const changeSearch = (value) => {
+    elements(screen.render(), 'TextInput')[0].props.onChangeText(value);
+    return screen.render();
+  };
+  return { r, screen, detail, search, openSearch, changeSearch };
+};
+
+test('opening a popular FAQ loads its answer and retries a failed detail for the same FAQ', async () => {
+  const { r, screen, detail, search } = setupGuide();
+  const answer = hookHarness('src/components/guide/GuideFaqAnswer.tsx', {
+    ...ui(r, '../../'),
+    '../common/QueryNotice': { default: 'QueryNotice' },
+  });
+  const popularButton = () =>
+    elements(screen.render(), 'TouchableOpacity').find((button) =>
+      elements(button, 'Text').some((node) => node.props.children === guideQuestion.question)
+    );
+  const answerProps = () => elements(screen.render(), 'GuideFaqAnswer')[0].props;
+
+  assert.equal(popularButton().props.accessibilityState.expanded, false);
+  assert.equal(detail.calls.length, 0);
+  popularButton().props.onPress();
+  assert.equal(popularButton().props.accessibilityState.expanded, true);
+  assert.equal(detail.calls[0].args[0], guideQuestion.faqId);
+  assert.equal(answer.render(answerProps()).props.loading, true);
+
+  detail.calls[0].reject(transient());
+  await r.flush();
+  const [error] = elements(answer.render(answerProps()), 'QueryNotice');
+  assert.equal(error.props.message, 'guide.answerFailed');
+  error.props.onRetry();
+  error.props.onRetry();
+  assert.equal(detail.calls.length, 2);
+  assert.equal(detail.calls[1].args[0], guideQuestion.faqId);
+  assert.equal(search.calls.length, 0);
+
+  detail.calls[1].resolve({ ...guideQuestion, answer: 'In the cafeteria.' });
+  await r.flush();
+  assert.equal(
+    elements(answer.render(answerProps()), 'Text')[0].props.children,
+    'In the cafeteria.'
+  );
+  popularButton().props.onPress();
+  assert.equal(elements(screen.render(), 'GuideFaqAnswer').length, 0);
+  screen.unmount();
+  answer.unmount();
+});
+
+test('FAQ search distinguishes blank input and a successful empty response', async () => {
+  const { r, screen, search, openSearch, changeSearch } = setupGuide();
+  openSearch();
+  const texts = () => elements(screen.render(), 'Text').map((node) => node.props.children);
+
+  changeSearch('   ');
+  screen.runTimers();
+  assert.ok(texts().includes('guide.searchHint'));
+  assert.equal(search.calls.length, 0);
+
+  assert.equal(elements(changeSearch(' absences '), 'QueryNotice')[0].props.loading, true);
+  assert.equal(search.calls.length, 0);
+  screen.runTimers();
+  assert.equal(search.calls[0].args[0].search, 'absences');
+  assert.ok(!texts().includes('guide.searchEmpty'));
+  search.calls[0].resolve([]);
+  await r.flush();
+  assert.ok(texts().includes('guide.searchEmpty'));
+  assert.equal(elements(screen.result, 'QueryNotice').length, 0);
+  screen.unmount();
+});
+
+test('FAQ search focuses its mounted input and cancels pending focus when closed', () => {
+  const { screen, openSearch } = setupGuide();
+  let focuses = 0;
+  const trackInput = () => {
+    const [input] = elements(screen.render(), 'TextInput');
+    input.props.ref.current = {
+      focus: () => {
+        focuses += 1;
+      },
+    };
+  };
+
+  openSearch();
+  trackInput();
+  elements(screen.result, 'TouchableOpacity')
+    .find((button) =>
+      elements(button, 'Text').some((node) => node.props.children === 'common.cancel')
+    )
+    .props.onPress();
+  screen.render();
+  screen.runTimers();
+  assert.equal(focuses, 0);
+
+  openSearch();
+  trackInput();
+  screen.runTimers();
+  assert.equal(focuses, 1);
+  screen.unmount();
+});
+
+test('FAQ search retries the active failed term and isolates a superseded request', async () => {
+  const { r, screen, search, openSearch, changeSearch } = setupGuide();
+  openSearch();
+  const searchFor = (value) => {
+    changeSearch(value);
+    screen.runTimers();
+  };
+
+  searchFor('clubs');
+  searchFor(' meals ');
+  assert.equal(search.calls[0].args[1].aborted, true);
+  search.calls[0].resolve([{ faqId: 22, question: 'An old search result' }]);
+  search.calls[1].reject(transient());
+  await r.flush();
+  const [error] = elements(screen.render(), 'QueryNotice');
+  assert.equal(error.props.message, 'guide.searchFailed');
+  assert.ok(
+    !elements(screen.result, 'Text').some((node) => node.props.children === 'guide.searchEmpty')
+  );
+
+  error.props.onRetry();
+  error.props.onRetry();
+  assert.deepEqual(
+    search.calls.map((request) => request.args[0].search),
+    ['clubs', 'meals', 'meals']
+  );
+  search.calls[2].resolve([guideQuestion]);
+  await r.flush();
+  const [list] = elements(screen.render(), 'FlatList');
+  assert.equal(list.props.data[0], guideQuestion);
+  assert.equal(list.props.ListHeaderComponent, null);
+  screen.unmount();
+});
+
+[[], [guideQuestion]].forEach((cachedResults) => {
+  test(`FAQ search refresh failure keeps the correct notice with ${cachedResults.length} cached results`, async () => {
+    const { r, screen, search, openSearch, changeSearch } = setupGuide();
+    openSearch();
+    changeSearch('meals');
+    screen.runTimers();
+    search.calls[0].resolve(cachedResults);
+    await r.flush();
+
+    const refresh = r.client.refetchQueries({ type: 'active' });
+    search.calls[1].reject(transient());
+    await refresh;
+
+    const tree = screen.render();
+    const [list] = elements(tree, 'FlatList');
+    const notice = list?.props.ListHeaderComponent ?? elements(tree, 'QueryNotice')[0];
+    assert.equal(
+      notice.props.message,
+      cachedResults.length ? 'common.refreshFailed' : 'guide.searchFailed'
+    );
+    assert.equal(list?.props.data, cachedResults.length ? cachedResults : undefined);
+    assert.ok(!elements(tree, 'Text').some((node) => node.props.children === 'guide.searchEmpty'));
+
+    notice.props.onRetry();
+    assert.equal(search.calls[2].args[0].search, 'meals');
+    search.calls[2].resolve([guideQuestion]);
+    await r.flush();
+    assert.equal(elements(screen.render(), 'FlatList')[0].props.ListHeaderComponent, null);
+    screen.unmount();
   });
 });
 

@@ -15,8 +15,7 @@ const styles = StyleSheet.create({
   },
   summaryRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     paddingHorizontal: 17,
     gap: 13,
   },
@@ -46,6 +45,7 @@ const styles = StyleSheet.create({
   },
   summaryTexts: {
     flex: 1,
+    minWidth: 0,
     gap: 5,
   },
   summaryTitle: {
@@ -61,8 +61,8 @@ const styles = StyleSheet.create({
   childCircles: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    flexBasis: '100%',
-    paddingLeft: 63,
+    justifyContent: 'flex-end',
+    maxWidth: '30%',
   },
   childCircle: {
     width: 30,

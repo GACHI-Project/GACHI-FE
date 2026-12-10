@@ -84,6 +84,295 @@ const ui = (r, prefix = '../../src/') => {
   };
 };
 
+const calendarViews = (globals) => {
+  const r = setup();
+  const requests = {
+    week: queuedApi(),
+    day: queuedApi(),
+    school: queuedApi(),
+    markers: queuedApi(),
+  };
+  const { serverOptions } = r.load('src/query/options.ts');
+  const observers = new Map();
+  const getQuery = (domain, params, fetch, options = {}) => {
+    const id = domain === 'calendar' ? params[0] : domain;
+    const query = { ...serverOptions(r.scope(), domain, params, fetch), ...options };
+    const observer = observers.get(id) ?? r.observe(query);
+    if (observers.has(id)) {
+      observer.setOptions(query);
+    } else {
+      observers.set(id, observer);
+    }
+    return observer.result;
+  };
+  const hookMocks = {
+    '../../api/calendar': {
+      fetchWeeklyEvents: requests.week.request,
+      fetchDailyEvents: requests.day.request,
+      fetchMonthlyMarkers: requests.markers.request,
+    },
+    '../../query/hooks': { useServerQuery: getQuery, useApiMutation: () => {} },
+    '../../query/state': r.load('src/query/state.ts'),
+    '../../utils/schoolSchedule': r.load('src/utils/schoolSchedule.ts'),
+  };
+  const events = hookHarness('src/hooks/calendar/useCalendarEvents.ts', {
+    ...hookMocks,
+    '../../query/checklists': {},
+    '../../utils/calendarWeek': r.load('src/utils/calendarWeek.ts'),
+  });
+  const markers = hookHarness('src/hooks/calendar/useCalendarMarkers.ts', hookMocks);
+  const viewMocks = {
+    ...ui(r, '../../'),
+    './WeekCalendar': { default: 'WeekCalendar' },
+    './MonthCalendar': { default: 'MonthCalendar' },
+    './SchoolScheduleRow': { default: 'SchoolScheduleRow' },
+    './EventCard': { default: 'EventCard' },
+    './CalendarQueryNotices': { default: 'CalendarQueryNotices' },
+    './styles': { default: {} },
+  };
+  const week = hookHarness('src/components/calendar/WeekViewContent.tsx', viewMocks, globals);
+  const month = hookHarness('src/components/calendar/MonthViewContent.tsx', viewMocks);
+  const notices = hookHarness('src/components/calendar/CalendarQueryNotices.tsx', {
+    ...ui(r, '../../'),
+    '../common/QueryNotice': { default: 'QueryNotice' },
+  });
+  const today = '2030-06-02';
+  const show = ({
+    isWeekMode = true,
+    selectedDate = today,
+    selectedChildName,
+    weekScroll,
+  } = {}) => {
+    const schoolQuery = getQuery('schoolSchedules', ['2030-06'], requests.school.request);
+    const period = {
+      isWeekMode,
+      selectedDate,
+      selectedChildName,
+      commonHolidays: schoolQuery.data?.commonHolidays ?? [],
+      schoolGroups: schoolQuery.data?.schoolSchedules ?? [],
+    };
+    const output = (isWeekMode ? week : month).render({
+      ...events.render({ ...period, weekDates: [today] }),
+      ...(isWeekMode
+        ? { weekDates: [today] }
+        : markers.render({ ...period, calendarMonth: { year: 2030, month: 5 } })),
+      calendarMonth: { year: 2030, month: 5 },
+      today,
+      selectedDate,
+      schoolQuery,
+      expandedIds: new Set(),
+      ...weekScroll,
+    });
+    const entries = elements(output, 'CalendarQueryNotices')[0];
+    return { output, notices: elements(notices.render(entries.props), 'QueryNotice') };
+  };
+  return { r, requests, show, today };
+};
+
+test('weekly recovery respects a drag before recovery or before the scheduled scroll', async () => {
+  const frames = [];
+  const { r, requests, show, today } = calendarViews({
+    requestAnimationFrame: (callback) => frames.push(callback),
+  });
+  let scrolls = 0;
+  const shouldAutoScrollRef = { current: true };
+  const weekScroll = {
+    shouldAutoScrollRef,
+    weekOffsetRef: { current: 0 },
+    todayGroupY: { current: 80 },
+    scrollRef: {
+      current: {
+        scrollTo: () => {
+          scrolls += 1;
+        },
+      },
+    },
+    onCancelAutoScroll: () => {
+      shouldAutoScrollRef.current = false;
+    },
+  };
+  const list = () => elements(show({ weekScroll }).output, 'ScrollView')[0].props;
+  list();
+  requests.school.calls[0].resolve({
+    commonHolidays: [{ date: today, eventName: 'School holiday' }],
+    schoolSchedules: [],
+  });
+  requests.week.calls[0].reject(transient());
+  await r.flush();
+  list().onScrollBeginDrag?.();
+
+  show({ weekScroll }).notices[0].props.onRetry();
+  requests.week.calls[1].resolve({ days: [] });
+  await r.flush();
+  list().onContentSizeChange();
+  assert.equal(frames.length, 0);
+
+  shouldAutoScrollRef.current = true;
+  list().onContentSizeChange();
+  assert.equal(frames.length, 1);
+  list().onScrollBeginDrag?.();
+  frames.shift()();
+  assert.equal(scrolls, 0);
+
+  shouldAutoScrollRef.current = true;
+  list().onContentSizeChange();
+  frames.shift()();
+  assert.equal(scrolls, 1);
+});
+
+test('simultaneous calendar failures give each retry button its own accessible name', async () => {
+  const { r, requests, show } = calendarViews();
+  show();
+  requests.week.calls[0].reject(transient());
+  requests.school.calls[0].reject(transient());
+  await r.flush();
+
+  const notice = hookHarness('src/components/common/QueryNotice.tsx', ui(r, '../../'));
+  const buttons = show().notices.map(
+    ({ props }) => elements(notice.render(props), 'TouchableOpacity')[0].props
+  );
+  assert.deepEqual(
+    buttons.map((props) => props.accessibilityLabel),
+    ['calendar.weeklyLoadFailed common.retry', 'calendar.schoolSchedulesLoadFailed common.retry']
+  );
+  buttons[1].onPress();
+  assert.equal(requests.week.calls.length, 1);
+  assert.equal(requests.school.calls.length, 2);
+});
+
+test('weekly failure keeps school rows and markers and retries only the selected week', async () => {
+  const { r, requests, show, today } = calendarViews();
+  const render = () => show({ selectedChildName: 'Jin' });
+  const isEmpty = (tree) =>
+    elements(tree, 'Text').some((node) => node.props.children === 'calendar.emptyWeek');
+  const initial = render();
+  assert.equal(initial.notices[0].props.loading, true);
+  assert.equal(isEmpty(initial.output), false);
+
+  requests.school.calls[0].resolve({
+    commonHolidays: [{ date: today, eventName: 'School holiday' }],
+    schoolSchedules: [],
+  });
+  requests.week.calls[0].reject(transient());
+  await r.flush();
+
+  const failed = render();
+  assert.equal(isEmpty(failed.output), false);
+  assert.equal(elements(failed.output, 'SchoolScheduleRow').length, 1);
+  const calendar = elements(failed.output, 'WeekCalendar')[0];
+  assert.equal(calendar.props.markedDates[today].dots[0].key, 'school');
+  assert.equal(failed.notices.length, 1);
+  assert.equal(failed.notices[0].props.message, 'calendar.weeklyLoadFailed');
+  failed.notices[0].props.onRetry();
+  failed.notices[0].props.onRetry();
+  assert.equal(requests.week.calls.length, 2);
+  assert.deepEqual(requests.week.calls[1].args.slice(0, 2), [today, 'Jin']);
+  assert.equal(requests.school.calls.length, 1);
+  assert.equal(requests.day.calls.length, 0);
+
+  requests.week.calls[1].resolve({ days: [{ date: today, events: [{ eventId: 1 }] }] });
+  await r.flush();
+  const recovered = render();
+  assert.equal(recovered.notices.length, 0);
+  assert.equal(elements(recovered.output, 'SchoolScheduleRow').length, 1);
+  assert.equal(elements(recovered.output, 'EventCard').length, 1);
+});
+
+test('daily retry follows the new date and child without waiting for monthly markers', async () => {
+  const { r, requests, show, today } = calendarViews();
+  show({ isWeekMode: false, selectedDate: today, selectedChildName: 'Jin' });
+  const selectedDate = '2030-06-05';
+  const render = () => show({ isWeekMode: false, selectedDate, selectedChildName: 'Sol' });
+  render();
+  requests.day.calls[0].resolve({ events: [{ eventId: 1 }] });
+  requests.day.calls[1].reject(transient());
+  requests.school.calls[0].resolve({ commonHolidays: [], schoolSchedules: [] });
+  await r.flush();
+
+  const failed = render();
+  assert.equal(elements(failed.output, 'EventCard').length, 0);
+  assert.equal(
+    elements(failed.output, 'Text').some((node) => node.props.children === 'calendar.emptyDay'),
+    false
+  );
+  const dailyNotice = failed.notices.find(
+    (node) => node.props.message === 'calendar.dailyLoadFailed'
+  );
+  dailyNotice.props.onRetry();
+  assert.deepEqual(requests.day.calls[2].args.slice(0, 2), [selectedDate, 'Sol']);
+  assert.equal(requests.markers.calls.length, 2);
+  assert.equal(requests.school.calls.length, 1);
+  assert.equal(requests.week.calls.length, 0);
+
+  requests.day.calls[2].resolve({ events: [{ eventId: 2 }] });
+  await r.flush();
+  const waitingForMarkers = render();
+  assert.equal(waitingForMarkers.notices[0].props.loading, true);
+  assert.equal(elements(waitingForMarkers.output, 'EventCard')[0].props.event.eventId, 2);
+
+  requests.markers.calls[1].reject(transient());
+  await r.flush();
+  const recovered = render();
+  assert.equal(elements(recovered.output, 'EventCard')[0].props.event.eventId, 2);
+  assert.equal(recovered.notices.length, 1);
+  assert.equal(recovered.notices[0].props.message, 'calendar.markersLoadFailed');
+});
+
+test('weekly refresh retains usable cached events and hides them when access is denied', async () => {
+  const { r, requests, show, today } = calendarViews();
+  show();
+  requests.week.calls[0].resolve({ days: [{ date: today, events: [{ eventId: 1 }] }] });
+  requests.school.calls[0].resolve({
+    commonHolidays: [{ date: today, eventName: 'School holiday' }],
+    schoolSchedules: [],
+  });
+  await r.flush();
+
+  const refresh = r.client.invalidateQueries({
+    queryKey: r.key('calendar', 'week', today, undefined),
+    exact: true,
+  });
+  requests.week.calls[1].reject(transient());
+  await refresh;
+  const withCache = show();
+  assert.equal(elements(withCache.output, 'EventCard').length, 1);
+  assert.equal(withCache.notices[0].props.message, 'calendar.weeklyLoadFailed');
+
+  withCache.notices[0].props.onRetry();
+  requests.week.calls[2].reject(Object.assign(new Error('Forbidden'), { status: 403 }));
+  await r.flush();
+  const forbidden = show();
+  assert.equal(elements(forbidden.output, 'EventCard').length, 0);
+  assert.equal(elements(forbidden.output, 'SchoolScheduleRow').length, 1);
+  assert.equal(forbidden.notices[0].props.onRetry, undefined);
+});
+
+test('weekly and daily empty states require successful event and school queries', async () => {
+  const { r, requests, show } = calendarViews();
+  const countsEmpty = ({ output }, key) =>
+    elements(output, 'Text').some((node) => node.props.children === key);
+  show();
+  requests.week.calls[0].resolve({ days: [] });
+  requests.school.calls[0].reject(transient());
+  await r.flush();
+  const failed = show();
+  assert.equal(countsEmpty(failed, 'calendar.emptyWeek'), false);
+  assert.equal(failed.notices[0].props.message, 'calendar.schoolSchedulesLoadFailed');
+  failed.notices[0].props.onRetry();
+  assert.equal(requests.week.calls.length, 1);
+  requests.school.calls[1].resolve({ commonHolidays: [], schoolSchedules: [] });
+  await r.flush();
+  assert.equal(countsEmpty(show(), 'calendar.emptyWeek'), true);
+
+  show({ isWeekMode: false });
+  requests.day.calls[0].resolve({ events: [] });
+  requests.markers.calls[0].resolve([]);
+  await r.flush();
+  const empty = show({ isWeekMode: false });
+  assert.equal(countsEmpty(empty, 'calendar.emptyDay'), true);
+  assert.equal(empty.notices.length, 0);
+});
+
 test('meal and timetable show a retryable error separately from loading and empty results', async () => {
   const r = setup();
   const meals = queuedApi();

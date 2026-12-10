@@ -14,6 +14,7 @@ import colors from '../../src/constants/colors';
 import useCalendarEvents from '../../src/hooks/calendar/useCalendarEvents';
 import useCalendarMarkers from '../../src/hooks/calendar/useCalendarMarkers';
 import { useChildrenQuery, useSchoolSchedulesQuery } from '../../src/query/resources';
+import { hasBlockingQueryError } from '../../src/query/state';
 import { getKstDate } from '../../src/utils/calendarWeek';
 
 const CalendarScreen = () => {
@@ -65,6 +66,7 @@ const CalendarScreen = () => {
       isFirstChildRenderRef.current = false;
       return;
     }
+    shouldAutoScrollRef.current = false;
     scrollRef.current?.scrollTo({ y: 0, animated: true });
     setShowScrollTop(false);
   }, [selectedChildName]);
@@ -94,10 +96,11 @@ const CalendarScreen = () => {
   }, [isWeekMode, weekDates, calendarMonth.year, calendarMonth.month]);
 
   const schoolQuery = useSchoolSchedulesQuery(schoolFromDate, schoolToDate);
-  const commonHolidays = schoolQuery.data?.commonHolidays ?? [];
-  const schoolGroups = schoolQuery.data?.schoolSchedules ?? [];
+  const schoolData = hasBlockingQueryError(schoolQuery) ? undefined : schoolQuery.data;
+  const commonHolidays = schoolData?.commonHolidays ?? [];
+  const schoolGroups = schoolData?.schoolSchedules ?? [];
 
-  const { markedDatesMap, markersLoading } = useCalendarMarkers({
+  const { markedDatesMap, markersQuery } = useCalendarMarkers({
     isWeekMode,
     calendarMonth,
     selectedChildName,
@@ -111,9 +114,8 @@ const CalendarScreen = () => {
     weekMarkedDates,
     dayEvents,
     daySchoolSchedules,
-    weekEventsLoading,
-    dailyEventsLoading,
-    dailyEventsError,
+    weeklyQuery,
+    dailyQuery,
     toggleCheck,
     deleteEvent,
   } = useCalendarEvents({
@@ -136,7 +138,12 @@ const CalendarScreen = () => {
     });
   };
 
+  const cancelWeekAutoScroll = () => {
+    shouldAutoScrollRef.current = false;
+  };
+
   const handleToggleMode = () => {
+    cancelWeekAutoScroll();
     setIsWeekMode((prev) => !prev);
     setExpandedIds(new Set());
     setShowScrollTop(false);
@@ -250,7 +257,8 @@ const CalendarScreen = () => {
           weekDates={weekDates}
           today={today}
           weekMarkedDates={weekMarkedDates}
-          isLoading={weekEventsLoading}
+          weeklyQuery={weeklyQuery}
+          schoolQuery={schoolQuery}
           weekDisplayGroups={weekDisplayGroups}
           expandedIds={expandedIds}
           weekOffsetRef={weekOffsetRef}
@@ -259,6 +267,7 @@ const CalendarScreen = () => {
           onWeekPrev={() => setWeekOffset((o) => o - 1)}
           onWeekNext={() => setWeekOffset((o) => o + 1)}
           onScroll={handleScroll}
+          onCancelAutoScroll={cancelWeekAutoScroll}
           onToggleExpand={toggleExpand}
           onToggleCheck={toggleCheck}
           onDeleteRequest={handleRequestDelete}
@@ -270,9 +279,9 @@ const CalendarScreen = () => {
           today={today}
           selectedDate={selectedDate}
           markedDatesMap={markedDatesMap}
-          isLoading={markersLoading}
-          isDailyLoading={dailyEventsLoading}
-          dailyEventsError={dailyEventsError}
+          markersQuery={markersQuery}
+          dailyQuery={dailyQuery}
+          schoolQuery={schoolQuery}
           dayEvents={dayEvents}
           daySchoolSchedules={daySchoolSchedules}
           expandedIds={expandedIds}

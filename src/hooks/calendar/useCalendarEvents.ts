@@ -3,6 +3,7 @@ import type { CalendarEvent, HolidayItem, SchoolGroup } from '../../api/calendar
 import { fetchDailyEvents, fetchWeeklyEvents } from '../../api/calendar';
 import { changeChecklist, removeCalendarEvent } from '../../query/checklists';
 import { useApiMutation, useServerQuery } from '../../query/hooks';
+import { hasBlockingQueryError } from '../../query/state';
 import { getWeeklyQueryDate, orderWeekDates } from '../../utils/calendarWeek';
 import {
   getAcademicSchedulesForDate,
@@ -57,18 +58,15 @@ const useCalendarEvents = ({
     (signal) => fetchDailyEvents(selectedDate, selectedChildName, signal),
     { enabled: !isWeekMode }
   );
-  const weeklyData = weekly.data ?? null;
-  const dayEvents = daily.data?.events ?? [];
-  const weekEventsLoading = weekly.isLoading;
-  const dailyEventsLoading = daily.isLoading;
-  const dailyEventsError = daily.isError;
+  const weeklyData = hasBlockingQueryError(weekly) ? undefined : weekly.data;
+  const dailyData = hasBlockingQueryError(daily) ? undefined : daily.data;
+  const dayEvents = dailyData?.events ?? [];
   const mutateChecklist = useApiMutation(changeChecklist);
   const deleteEvent = useApiMutation(removeCalendarEvent);
 
   const weekMarkedDates = useMemo(() => {
-    if (!weeklyData) return {};
     const record: Record<string, { dots: { key: string; color: string }[] }> = {};
-    weeklyData.days.forEach((day) => {
+    weeklyData?.days.forEach((day) => {
       if (day.events.length > 0) {
         const dots: { key: string; color: string }[] = [];
         day.events.forEach((e) => {
@@ -148,14 +146,12 @@ const useCalendarEvents = ({
   };
 
   return {
-    weeklyData,
     dayEvents,
     weekDisplayGroups,
     weekMarkedDates,
     daySchoolSchedules,
-    weekEventsLoading,
-    dailyEventsLoading,
-    dailyEventsError,
+    weeklyQuery: weekly,
+    dailyQuery: daily,
     toggleCheck,
     deleteEvent,
   };

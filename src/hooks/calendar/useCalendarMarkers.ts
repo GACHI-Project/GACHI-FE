@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { HolidayItem, SchoolGroup } from '../../api/calendar';
 import { fetchMonthlyMarkers } from '../../api/calendar';
 import { useServerQuery } from '../../query/hooks';
+import { hasBlockingQueryError } from '../../query/state';
 import { getSchoolDotsForDate } from '../../utils/schoolSchedule';
 
 interface Params {
@@ -28,10 +29,10 @@ const useCalendarMarkers = ({
       fetchMonthlyMarkers(calendarMonth.year, calendarMonth.month + 1, selectedChildName, signal),
     { enabled: !isWeekMode }
   );
-  const monthlyMarkers = useMemo(() => query.data ?? [], [query.data]);
-  const markersLoading = query.isLoading;
+  const { data, error } = query;
 
   const markedDatesMap = useMemo(() => {
+    const monthlyMarkers = hasBlockingQueryError({ data, error }) ? [] : (data ?? []);
     const map: Record<string, { dots: { key: string; color: string }[] }> = {};
     monthlyMarkers.forEach(({ date, childName, childColor }) => {
       if (!map[date]) map[date] = { dots: [] };
@@ -50,9 +51,9 @@ const useCalendarMarkers = ({
       });
     });
     return map;
-  }, [monthlyMarkers, commonHolidays, schoolGroups]);
+  }, [data, error, commonHolidays, schoolGroups]);
 
-  return { monthlyMarkers, markedDatesMap, markersLoading };
+  return { markedDatesMap, markersQuery: query };
 };
 
 export default useCalendarMarkers;

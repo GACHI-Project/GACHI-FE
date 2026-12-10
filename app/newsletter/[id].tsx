@@ -68,6 +68,7 @@ const NewsletterDetailScreen = () => {
         {tabs.map((tab) => (
           <TouchableOpacity
             key={tab}
+            testID={`newsletter-tab-${tab}`}
             style={styles.tab}
             onPress={() => setActiveTab(tab)}
             accessibilityRole="tab"

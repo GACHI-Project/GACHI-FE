@@ -141,9 +141,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
     color: colors.text.secondary,
   },
-  detailSpinner: {
-    paddingVertical: 16,
-  },
 });
 
 export default styles;

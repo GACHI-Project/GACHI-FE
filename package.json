@@ -17,7 +17,9 @@
     "test:auth": "node --test tests/auth-session.test.cjs tests/register-validation.test.cjs",
     "test:layout": "node --test tests/i18n-layout.test.cjs",
     "test": "node scripts/run-tests.cjs",
-    "test:query": "node --test tests/query-cache.test.cjs tests/query-review.test.cjs tests/newsletter-processing.test.cjs tests/child-school-address.test.cjs"
+    "test:query": "node --test tests/query-cache.test.cjs tests/query-review.test.cjs tests/newsletter-processing.test.cjs tests/child-school-address.test.cjs",
+    "e2e:android:build": "node scripts/e2e/build-android.cjs",
+    "e2e:android": "node scripts/e2e/run-android.cjs"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",

@@ -94,6 +94,7 @@ const TabBar = ({ state, navigation, insets }: BottomTabBarProps) => {
           return (
             <TouchableOpacity
               key={tab.routeName}
+              testID={`tab-${tab.routeName}`}
               style={styles.tab}
               onPress={onPress}
               activeOpacity={0.7}

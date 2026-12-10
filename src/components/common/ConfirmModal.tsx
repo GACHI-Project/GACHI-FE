@@ -27,6 +27,7 @@ interface Props {
   cancelText?: string;
   onCancel?: () => void;
   confirmText: string;
+  confirmTestID?: string;
   onConfirm: () => void;
   confirmDisabled?: boolean;
 }
@@ -43,6 +44,7 @@ const ConfirmModal = ({
   cancelText,
   onCancel,
   confirmText,
+  confirmTestID,
   onConfirm,
   confirmDisabled = false,
 }: Props) => {
@@ -76,6 +78,7 @@ const ConfirmModal = ({
             </TouchableOpacity>
           )}
           <TouchableOpacity
+            testID={confirmTestID}
             style={[
               cancelText && onCancel ? styles.confirmBtn : styles.cancelBtn,
               isCompact && styles.stackedButton,

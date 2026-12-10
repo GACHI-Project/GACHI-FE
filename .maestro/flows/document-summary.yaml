@@ -1,0 +1,12 @@
+appId: ${MAESTRO_APP_ID}
+name: Document list, detail and analysis summary
+---
+- runFlow: ../common/login.yaml
+- tapOn:
+    id: tab-document
+- runFlow: ../common/open-document.yaml
+- tapOn:
+    id: newsletter-tab-aiSummary
+- extendedWaitUntil:
+    visible: 'Return the signed slip by Friday\.'
+    timeout: 15000

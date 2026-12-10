@@ -127,6 +127,7 @@ const ScanResultScreen = () => {
           <Text style={styles.chatBtnText}>{t('scan.result.chat')}</Text>
         </TouchableOpacity>
         <TouchableOpacity
+          testID="scan-result-save"
           style={styles.saveBtn}
           activeOpacity={0.8}
           accessibilityRole="button"

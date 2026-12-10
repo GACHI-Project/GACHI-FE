@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getSchoolGuideFaqs, type SchoolGuideCategoryEnum } from '../../src/api/schoolGuide';
 import Header from '../../src/components/common/Header';
 import QueryNotice from '../../src/components/common/QueryNotice';
+import GuideFaqAnswer from '../../src/components/guide/GuideFaqAnswer';
 import colors from '../../src/constants/colors';
 import layout from '../../src/constants/layout';
 import useGuideFaqExpand from '../../src/hooks/guide/useGuideFaqExpand';
@@ -31,7 +32,7 @@ const CategoryScreen = () => {
   const faqs = query.data ?? [];
   const loading = query.isLoading;
   const error = !categoryEnum || hasBlockingQueryError(query);
-  const { expandedId, answerCache, loadingDetailId, handleExpand } = useGuideFaqExpand();
+  const { expandedId, detailQuery, handleExpand } = useGuideFaqExpand();
 
   const renderContent = () => {
     if (loading) {
@@ -92,33 +93,19 @@ const CategoryScreen = () => {
           ]}
           data={faqs}
           keyExtractor={(item) => String(item.faqId)}
-          extraData={{ expandedId, answerCache, loadingDetailId }}
           showsVerticalScrollIndicator={false}
           renderItem={({ item }) => {
             const expanded = expandedId === item.faqId;
-            const answer = answerCache[item.faqId];
-            const detailLoading = loadingDetailId === item.faqId;
-
-            let answerContent = null;
-            if (expanded) {
-              if (detailLoading) {
-                answerContent = (
-                  <ActivityIndicator color={colors.primary[400]} style={styles.detailSpinner} />
-                );
-              } else if (answer !== undefined) {
-                answerContent = <Text style={styles.qaAnswer}>{answer}</Text>;
-              } else {
-                answerContent = <Text style={styles.qaAnswer}>{t('guide.answerFailed')}</Text>;
-              }
-            }
 
             return (
-              <TouchableOpacity
-                style={[styles.qaCard, expanded && styles.qaCardExpanded]}
-                activeOpacity={0.85}
-                onPress={() => handleExpand(item.faqId)}
-              >
-                <View style={styles.qaHeader}>
+              <View style={[styles.qaCard, expanded && styles.qaCardExpanded]}>
+                <TouchableOpacity
+                  style={styles.qaHeader}
+                  activeOpacity={0.85}
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded }}
+                  onPress={() => handleExpand(item.faqId)}
+                >
                   <Text style={styles.qaLabel}>Q.</Text>
                   <Text style={[styles.qaQuestion, expanded && styles.qaQuestionExpanded]}>
                     {item.question}
@@ -128,14 +115,14 @@ const CategoryScreen = () => {
                     size={18}
                     color={expanded ? colors.primary[400] : colors.gray[300]}
                   />
-                </View>
+                </TouchableOpacity>
                 {expanded && (
                   <>
                     <View style={styles.divider} />
-                    {answerContent}
+                    <GuideFaqAnswer query={detailQuery} textStyle={styles.qaAnswer} />
                   </>
                 )}
-              </TouchableOpacity>
+              </View>
             );
           }}
         />

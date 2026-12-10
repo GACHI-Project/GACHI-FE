@@ -1,0 +1,11 @@
+appId: ${MAESTRO_APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: document-card-101
+    timeout: 15000
+- tapOn:
+    id: document-card-101
+- extendedWaitUntil:
+    visible: 'E2E Field Trip Notice'
+    timeout: 15000

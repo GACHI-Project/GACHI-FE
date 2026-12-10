@@ -872,6 +872,7 @@
     "loadFailed": "未能加载问题。",
     "searchHint": "请输入搜索词。",
     "searchEmpty": "没有搜索结果。",
+    "searchFailed": "无法加载搜索结果。",
     "answerFailed": "未能加载答案，请重试。"
   },
   "chat": {

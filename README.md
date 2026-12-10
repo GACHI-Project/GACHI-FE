@@ -129,6 +129,7 @@ npm run format:check
 실행할 테스트 파일이 없으면 명령이 실패합니다.
 레이아웃만 확인하려면 `npm run test:layout`을 실행합니다.
 자동 수정에는 `npm run lint:fix`와 `npm run format`을 사용합니다.
+Android APK에서 핵심 사용자 흐름을 확인하려면 [Maestro E2E 테스트 가이드](docs/android-e2e.md)를 참고하세요.
 
 ### API 환경 설정
 

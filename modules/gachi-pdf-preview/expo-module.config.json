@@ -1,0 +1,9 @@
+{
+  "platforms": ["ios", "android"],
+  "apple": {
+    "modules": ["GachiPdfPreviewModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.gachipdfpreview.GachiPdfPreviewModule"]
+  }
+}

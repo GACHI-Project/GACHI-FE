@@ -256,6 +256,7 @@ const loadingView = (screen) => {
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
     '../../src/api/newsletter': {},
     '../../src/components/common/Header': {},
+    '../../src/components/scan/PdfScanPreview': {},
     '../../src/components/scan/ScanHelpModal': {},
     '../../src/components/scan/ScanStepIndicator': {},
     '../../src/constants/colors': screen.runtime.load('src/constants/colors.ts'),

@@ -5,4 +5,8 @@ plugins {
 
 android {
   namespace 'expo.modules.gachipdfpreview'
+
+  defaultConfig {
+    versionName '1.0.0'
+  }
 }

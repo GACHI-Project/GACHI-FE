@@ -5,6 +5,7 @@ import styles from './styles';
 import useResponsiveLayout from '../../../hooks/useResponsiveLayout';
 
 interface Props {
+  testIDPrefix: string;
   year: string;
   month: string;
   day: string;
@@ -14,7 +15,7 @@ interface Props {
 }
 
 const DateInputFields = memo(
-  ({ year, month, day, onYearChange, onMonthChange, onDayChange }: Props) => {
+  ({ testIDPrefix, year, month, day, onYearChange, onMonthChange, onDayChange }: Props) => {
     const { t } = useTranslation();
     const { isCompact } = useResponsiveLayout();
     const fieldStyle = [styles.dateInputWrap, isCompact && styles.dateInputFullWidth];
@@ -23,6 +24,7 @@ const DateInputFields = memo(
         <View style={fieldStyle}>
           <Text style={styles.dateUnit}>{t('scan.result.saveBottomSheet.year')}</Text>
           <TextInput
+            testID={`${testIDPrefix}-year`}
             style={styles.dateInput}
             value={year}
             onChangeText={onYearChange}
@@ -34,6 +36,7 @@ const DateInputFields = memo(
         <View style={fieldStyle}>
           <Text style={styles.dateUnit}>{t('scan.result.saveBottomSheet.month')}</Text>
           <TextInput
+            testID={`${testIDPrefix}-month`}
             style={styles.dateInput}
             value={month}
             onChangeText={onMonthChange}
@@ -45,6 +48,7 @@ const DateInputFields = memo(
         <View style={fieldStyle}>
           <Text style={styles.dateUnit}>{t('scan.result.saveBottomSheet.day')}</Text>
           <TextInput
+            testID={`${testIDPrefix}-day`}
             style={styles.dateInput}
             value={day}
             onChangeText={onDayChange}

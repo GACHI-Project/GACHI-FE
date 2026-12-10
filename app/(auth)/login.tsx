@@ -258,6 +258,7 @@ const LoginScreen = () => {
 
         <AuthInput
           ref={idInputRef}
+          testID="login-id"
           label="ID"
           value={id}
           onChangeText={setId}
@@ -266,6 +267,7 @@ const LoginScreen = () => {
         />
 
         <AuthInput
+          testID="login-password"
           label="Password"
           value={password}
           onChangeText={setPassword}
@@ -293,6 +295,7 @@ const LoginScreen = () => {
         {errorMessage && <Text style={styles.errorText}>{errorMessage}</Text>}
 
         <PrimaryButton
+          testID="login-submit"
           label={loading ? t('auth.login.loading') : t('auth.login.button')}
           onPress={handleLogin}
           disabled={!id || !password || isAnyLoginInProgress}

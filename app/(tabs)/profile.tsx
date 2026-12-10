@@ -171,7 +171,11 @@ const ProfileScreen = () => {
           </View>
         </View>
 
-        <TouchableOpacity style={styles.logoutBtn} onPress={() => setLogoutModalVisible(true)}>
+        <TouchableOpacity
+          testID="profile-logout"
+          style={styles.logoutBtn}
+          onPress={() => setLogoutModalVisible(true)}
+        >
           <Text style={styles.logoutText}>{t('profile.logout')}</Text>
         </TouchableOpacity>
       </ScrollView>
@@ -185,6 +189,7 @@ const ProfileScreen = () => {
         cancelText={t('common.cancel')}
         onCancel={() => setLogoutModalVisible(false)}
         confirmText={t('profile.logout')}
+        confirmTestID="profile-logout-confirm"
         onConfirm={() => {
           setLogoutModalVisible(false);
           logout();

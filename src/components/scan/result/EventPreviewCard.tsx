@@ -24,6 +24,7 @@ const EventPreviewCard = memo(
   ({ item, es, childName, onUpdate, onDateConfirm, getDisplayDate }: Props) => {
     const { t, i18n } = useTranslation();
     const displayDate = getDisplayDate(es);
+    const testIDPrefix = `calendar-preview-${item.tempEventId}`;
 
     const handleEditToggle = useCallback(
       () => onUpdate(item.tempEventId, { isEditing: !es.isEditing }),
@@ -58,6 +59,7 @@ const EventPreviewCard = memo(
           <View style={styles.eventDateRow}>
             <Text style={styles.eventDate}>{displayDate}</Text>
             <TouchableOpacity
+              testID={`${testIDPrefix}-edit`}
               style={styles.editBadge}
               onPress={handleEditToggle}
               accessibilityRole="button"
@@ -74,6 +76,7 @@ const EventPreviewCard = memo(
           <>
             <View style={styles.divider} />
             <DateInputFields
+              testIDPrefix={testIDPrefix}
               year={es.year}
               month={es.month}
               day={es.day}
@@ -89,6 +92,7 @@ const EventPreviewCard = memo(
               {t('scan.result.saveBottomSheet.dateEditor')}
             </Text>
             <DateInputFields
+              testIDPrefix={testIDPrefix}
               year={es.year}
               month={es.month}
               day={es.day}
@@ -97,6 +101,7 @@ const EventPreviewCard = memo(
               onDayChange={handleDayChange}
             />
             <TouchableOpacity
+              testID={`${testIDPrefix}-confirm`}
               style={styles.dateConfirmBtn}
               onPress={handleConfirm}
               activeOpacity={0.8}

@@ -17,6 +17,7 @@ const ChecklistItemRow = memo(({ item, onToggle, onRemove }: Props) => {
   return (
     <View style={[styles.card, item.isCompleted && styles.cardChecked]}>
       <TouchableOpacity
+        testID={`checklist-toggle-${item.checklistId}`}
         style={[styles.checkbox, item.isCompleted && styles.checkboxChecked]}
         onPress={() => onToggle(item.checklistId)}
         accessibilityRole="checkbox"

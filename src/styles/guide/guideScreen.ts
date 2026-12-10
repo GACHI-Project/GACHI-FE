@@ -64,19 +64,20 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   popularCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
     backgroundColor: colors.text.white,
     borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
     marginBottom: 8,
-    gap: 8,
     shadowColor: '#4DA3FF',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.06,
     shadowRadius: 4,
     elevation: 2,
+  },
+  popularHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 14,
+    gap: 8,
   },
   popularQ: {
     fontSize: 16,
@@ -222,9 +223,6 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     color: colors.text.primary,
     lineHeight: 22,
-  },
-  searchSpinner: {
-    marginTop: 40,
   },
   detailSpinner: {
     paddingVertical: 16,

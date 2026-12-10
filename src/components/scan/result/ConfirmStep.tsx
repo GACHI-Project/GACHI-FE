@@ -119,6 +119,7 @@ const ConfirmStep = ({
           style={STYLE_FLEX_1}
         />
         <PrimaryButton
+          testID="calendar-register"
           label={registering ? '...' : t('scan.result.saveBottomSheet.register')}
           onPress={onRegister}
           disabled={registering || !canRegister}

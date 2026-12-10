@@ -40,7 +40,9 @@ const SuccessStep = ({
           <Ionicons name="calendar-outline" size={28} color={colors.primary[400]} />
         </View>
         <View style={styles.textBlock}>
-          <Text style={styles.title}>{t('scan.result.saveBottomSheet.successTitle')}</Text>
+          <Text testID="calendar-register-success" style={styles.title}>
+            {t('scan.result.saveBottomSheet.successTitle')}
+          </Text>
           <Text style={styles.subtitle}>{t('scan.result.saveBottomSheet.successSubtitle')}</Text>
         </View>
         {previews.map((p) => {

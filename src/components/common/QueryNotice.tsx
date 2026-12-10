@@ -9,9 +9,17 @@ interface Props {
   retrying?: boolean;
   onRetry?: () => void;
   retryAccessibilityLabel?: string;
+  retryTestID?: string;
 }
 
-const QueryNotice = ({ message, loading, retrying, onRetry, retryAccessibilityLabel }: Props) => {
+const QueryNotice = ({
+  message,
+  loading,
+  retrying,
+  onRetry,
+  retryAccessibilityLabel,
+  retryTestID,
+}: Props) => {
   const { t } = useTranslation();
   return (
     <View style={styles.container}>
@@ -23,6 +31,7 @@ const QueryNotice = ({ message, loading, retrying, onRetry, retryAccessibilityLa
       )}
       {onRetry && (
         <TouchableOpacity
+          testID={retryTestID}
           onPress={onRetry}
           disabled={loading || retrying}
           accessibilityRole="button"

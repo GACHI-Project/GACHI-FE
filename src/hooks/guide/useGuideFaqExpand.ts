@@ -4,16 +4,16 @@ import { useServerQuery } from '../../query/hooks';
 
 const useGuideFaqExpand = () => {
   const [expandedId, setExpandedId] = useState<number | null>(null);
-  const query = useServerQuery(
+  const detailQuery = useServerQuery(
     'guide',
     ['detail', expandedId],
-    (signal) => getSchoolGuideFaqDetail(expandedId!, signal),
+    (signal) =>
+      expandedId === null ? Promise.resolve(null) : getSchoolGuideFaqDetail(expandedId, signal),
     { enabled: expandedId !== null }
   );
   return {
     expandedId,
-    answerCache: query.data && expandedId !== null ? { [expandedId]: query.data.answer } : {},
-    loadingDetailId: query.isLoading ? expandedId : null,
+    detailQuery,
     handleExpand: (id: number) => setExpandedId((current) => (current === id ? null : id)),
     clearExpand: () => setExpandedId(null),
   };

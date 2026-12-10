@@ -11,8 +11,9 @@ const useGuideSearch = (value: string) => {
     { enabled: !!search && search === debounced }
   );
   return {
-    searchResults: query.data ?? [],
-    searchLoading: !!search && (search !== debounced || query.isLoading),
+    search,
+    query,
+    isDebouncing: search !== debounced,
   };
 };
 export default useGuideSearch;

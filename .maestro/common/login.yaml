@@ -1,0 +1,22 @@
+appId: ${MAESTRO_APP_ID}
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: login-id
+    timeout: 30000
+- tapOn:
+    id: login-id
+- inputText: ${MAESTRO_LOGIN_ID}
+- tapOn:
+    id: login-password
+- inputText: ${MAESTRO_PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: login-submit
+    enabled: true
+- extendedWaitUntil:
+    visible:
+      id: tab-index
+    timeout: 20000

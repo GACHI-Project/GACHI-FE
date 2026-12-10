@@ -883,6 +883,7 @@
     "loadFailed": "Không thể tải câu hỏi.",
     "searchHint": "Nhập từ khóa tìm kiếm.",
     "searchEmpty": "Không tìm thấy kết quả.",
+    "searchFailed": "Không thể tải kết quả tìm kiếm.",
     "answerFailed": "Không thể tải câu trả lời. Vui lòng thử lại."
   },
   "chat": {

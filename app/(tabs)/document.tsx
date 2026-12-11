@@ -34,8 +34,17 @@ const DocumentScreen = () => {
   const [selectedChildName, setSelectedChildName] = useState<string | undefined>(undefined);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const { newsletters, isLoading, isLoadingMore, loadMore, error, loadError, retry, isWaiting } =
-    useNewsletterList(selectedChildName, searchQuery);
+  const {
+    visibleNewsletters,
+    isEmpty,
+    isLoading,
+    isLoadingMore,
+    loadMore,
+    loadError,
+    refreshError,
+    retry,
+    isWaiting,
+  } = useNewsletterList(selectedChildName, searchQuery);
 
   const renderContent = () => {
     if (isWaiting) return <QueryNotice loading message={t('common.waitingConnection')} />;
@@ -51,27 +60,25 @@ const DocumentScreen = () => {
           }}
         />
       );
-    if (newsletters.length === 0) {
+    if (isEmpty) {
       return <Text style={styles.emptyText}>{t('document.empty')}</Text>;
     }
-    return newsletters
-      .filter((doc) => doc.title != null || doc.status === 'PAUSED')
-      .map((doc) => (
-        <DocumentCard
-          key={doc.newsletterId}
-          item={toDocumentItem(doc)}
-          onPress={() => {
-            if (doc.status === 'PAUSED') {
-              router.push({
-                pathname: '/scan/loading',
-                params: { newsletterId: String(doc.newsletterId) },
-              });
-              return;
-            }
-            router.push(`/newsletter/${doc.newsletterId}`);
-          }}
-        />
-      ));
+    return visibleNewsletters.map((doc) => (
+      <DocumentCard
+        key={doc.newsletterId}
+        item={toDocumentItem(doc)}
+        onPress={() => {
+          if (doc.status === 'PAUSED') {
+            router.push({
+              pathname: '/scan/loading',
+              params: { newsletterId: String(doc.newsletterId) },
+            });
+            return;
+          }
+          router.push(`/newsletter/${doc.newsletterId}`);
+        }}
+      />
+    ));
   };
 
   return (
@@ -103,12 +110,12 @@ const DocumentScreen = () => {
         onScroll={({ nativeEvent }) => {
           const { layoutMeasurement, contentOffset, contentSize } = nativeEvent;
           const isBottom = layoutMeasurement.height + contentOffset.y >= contentSize.height - 100;
-          if (isBottom) loadMore();
+          if (isBottom) void loadMore();
         }}
         scrollEventThrottle={400}
       >
         {renderContent()}
-        {error && !loadError && !isLoading && (
+        {refreshError && !isLoading && (
           <QueryNotice
             message={t('common.refreshFailed')}
             onRetry={() => {

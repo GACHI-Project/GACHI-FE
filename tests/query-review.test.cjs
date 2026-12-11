@@ -1,7 +1,7 @@
 /* eslint-env node */
 const assert = require('node:assert/strict');
 const { test, afterEach } = require('node:test');
-const { onlineManager, QueryObserver } = require('@tanstack/react-query');
+const { InfiniteQueryObserver, onlineManager, QueryObserver } = require('@tanstack/react-query');
 const { hookHarness, queuedApi } = require('./helpers/hookHarness.cjs');
 const { queryRuntime } = require('./helpers/queryRuntime.cjs');
 
@@ -999,15 +999,15 @@ test('FAQ search retries the active failed term and isolates a superseded reques
 const documentScreen = (r, mocks, sourceFiles = []) =>
   hookHarness(
     'app/(tabs)/document.tsx',
-    {
+    (react, isFocused) => ({
       ...ui(r),
       'expo-router': { useRouter: () => ({}) },
       '../../src/components/common/ChildFilterBar': { default: 'ChildFilterBar' },
       '../../src/components/document/DocumentCard': { default: 'DocumentCard' },
       '../../src/query/resources': { useChildrenQuery: () => ({ data: [] }) },
       '../../src/utils/date': { formatShortDate: () => 'Nov 22' },
-      ...mocks,
-    },
+      ...(typeof mocks === 'function' ? mocks(react, isFocused) : mocks),
+    }),
     {},
     'default',
     sourceFiles
@@ -1064,17 +1064,33 @@ const newsletter = (newsletterId, title = null, status = 'PROCESSING') => ({
 });
 
 const documentPaginationScreen = (r) => {
-  let observer;
   let debouncedSearch;
   const runner = documentScreen(
     r,
-    {
-      '@react-navigation/native': { useIsFocused: () => true },
+    (react, isFocused) => ({
+      '@react-navigation/native': { useIsFocused: isFocused },
       '@tanstack/react-query': {
-        useInfiniteQuery: (options) => {
-          if (observer) observer.setOptions(options);
-          else observer = r.observe(options, true);
-          return observer.result;
+        useInfiniteQuery: (options, client) => {
+          const subscribed = options.subscribed !== false;
+          const defaults = client.defaultQueryOptions({
+            ...options,
+            _optimisticResults: subscribed ? 'optimistic' : undefined,
+          });
+          const [observer] = react.useState(() => new InfiniteQueryObserver(client, defaults));
+          const result = observer.getOptimisticResult(defaults);
+          react.useEffect(() => observer.setOptions(defaults), [observer, defaults]);
+          react.useSyncExternalStore(
+            react.useCallback(
+              (notify) => {
+                const unsubscribe = subscribed ? observer.subscribe(notify) : () => {};
+                observer.updateResult();
+                return unsubscribe;
+              },
+              [observer, subscribed]
+            ),
+            () => observer.getCurrentResult()
+          );
+          return result;
         },
       },
       '../../query/client': r.load('src/query/client.ts'),
@@ -1084,7 +1100,7 @@ const documentPaginationScreen = (r) => {
       },
       '../../query/options': r.load('src/query/options.ts'),
       '../../query/state': r.load('src/query/state.ts'),
-    },
+    }),
     ['src/hooks/document/useNewsletterList.ts']
   );
   runner.render();
@@ -1202,17 +1218,46 @@ test('a failed scroll-driven document page waits for retry and requests the same
   screen.runner.unmount();
 });
 
-test('document focus invalidation reuses an in-flight page request for the same key', async () => {
-  const screen = documentPaginationScreen(setup());
+test('leaving the document tab cancels its page request when the last observer unsubscribes', async () => {
+  const r = setup();
+  const screen = documentPaginationScreen(r);
   const visible = await screen.respond(0, [newsletter(1, 'Cached notice', 'COMPLETED')], 2);
   scrollDocumentsToEnd(visible);
   assert.equal(screen.calls[1]?.args[0].page, 1);
   const pageSignal = screen.calls[1].args[1];
+
   screen.runner.blur();
+  assert.equal(pageSignal.aborted, true);
+  scrollDocumentsToEnd(screen.runner.result);
+  assert.equal(screen.calls.length, 2);
+
   screen.runner.focus();
+  assert.equal(screen.calls.length, 3);
+  assert.equal(screen.calls[2]?.args[0].page, 0);
+  const refreshed = await screen.respond(2, [newsletter(1, 'Refreshed notice', 'COMPLETED')], 2);
+  assert.equal(elements(refreshed, 'DocumentCard')[0].props.item.title, 'Refreshed notice');
+  screen.runner.unmount();
+});
+
+test('document focus invalidation reuses a page request kept active by another observer', async () => {
+  const r = setup();
+  const screen = documentPaginationScreen(r);
+  const visible = await screen.respond(0, [newsletter(1, 'Cached notice', 'COMPLETED')], 2);
+  const options = r.load('src/query/options.ts').newsletterListOptions(r.scope());
+  const otherView = r.observe({ ...options, refetchOnMount: false }, true);
+  const query = r.client.getQueryCache().find({ queryKey: options.queryKey });
+  scrollDocumentsToEnd(visible);
+  assert.equal(screen.calls[1]?.args[0].page, 1);
+  const pageSignal = screen.calls[1].args[1];
+  screen.runner.blur();
+  assert.equal(query.getObserversCount(), 1);
+  screen.runner.focus();
+  assert.equal(query.getObserversCount(), 2);
   assert.equal(pageSignal.aborted, false);
   assert.equal(screen.calls.length, 2);
-  await screen.respond(1, [newsletter(2, 'Next notice', 'COMPLETED')], 2);
+  const completed = await screen.respond(1, [newsletter(2, 'Next notice', 'COMPLETED')], 2);
+  assert.equal(elements(completed, 'DocumentCard').length, 2);
+  otherView.dispose();
   screen.runner.unmount();
 });
 

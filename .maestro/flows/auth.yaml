@@ -8,6 +8,7 @@ name: Password login and logout
     element:
       id: profile-logout
     direction: DOWN
+    centerElement: true
     timeout: 15000
 - tapOn:
     id: profile-logout

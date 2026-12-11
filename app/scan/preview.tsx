@@ -79,7 +79,7 @@ const ScanPreviewScreen = () => {
         </TouchableOpacity>
         <TouchableOpacity
           style={styles.confirmBtn}
-          onPress={() => pushScanLoading([photoUri], child)}
+          onPress={() => pushScanLoading([photoUri], child, isPdf ? 'PDF' : undefined)}
           activeOpacity={0.8}
           accessibilityRole="button"
         >

@@ -15,8 +15,7 @@ const styles = StyleSheet.create({
   },
   summaryRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     paddingHorizontal: 17,
     gap: 13,
   },
@@ -46,6 +45,7 @@ const styles = StyleSheet.create({
   },
   summaryTexts: {
     flex: 1,
+    minWidth: 0,
     gap: 5,
   },
   summaryTitle: {
@@ -61,8 +61,8 @@ const styles = StyleSheet.create({
   childCircles: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    flexBasis: '100%',
-    paddingLeft: 63,
+    justifyContent: 'flex-end',
+    maxWidth: '30%',
   },
   childCircle: {
     width: 30,
@@ -83,11 +83,13 @@ const styles = StyleSheet.create({
     marginVertical: 12,
     marginHorizontal: 17,
   },
-  todoRow: {
+  todoRowLayout: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    paddingHorizontal: 17,
     gap: 18,
+  },
+  todoRow: {
+    paddingHorizontal: 17,
   },
   checkbox: {
     flexShrink: 0,
@@ -109,8 +111,13 @@ const styles = StyleSheet.create({
     color: colors.text.white,
     lineHeight: 14,
   },
+  todoDetails: {
+    flex: 1,
+    minWidth: 0,
+  },
   todoContent: {
     flex: 1,
+    minWidth: 0,
     gap: 6,
   },
   todoTitle: {
@@ -125,7 +132,6 @@ const styles = StyleSheet.create({
   todoMeta: {
     flexDirection: 'row',
     alignItems: 'center',
-    flexWrap: 'wrap',
     gap: 5,
   },
   childTag: {
@@ -137,13 +143,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  childTagWithDocument: {
+    maxWidth: '60%',
+  },
   childTagText: {
     fontSize: 12,
     fontFamily: fonts.semiBold,
     color: colors.text.white,
   },
-  todoDesc: {
+  todoDocument: {
     flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  todoDocumentTitle: {
+    flexShrink: 1,
     minWidth: 0,
     fontSize: 14,
     fontFamily: fonts.medium,

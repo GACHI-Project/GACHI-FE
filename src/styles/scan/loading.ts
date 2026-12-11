@@ -27,6 +27,11 @@ const styles = StyleSheet.create({
     height: '100%',
     backgroundColor: colors.gray[100],
   },
+  pdfPlaceholder: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.primary[0],
+  },
   scanLine: {
     position: 'absolute',
     top: 0,

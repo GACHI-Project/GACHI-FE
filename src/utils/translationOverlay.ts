@@ -1,4 +1,4 @@
-export const MIN_OVERLAY_FONT_SIZE = 12;
+export const MIN_OVERLAY_FONT_SIZE = 10;
 export const OVERLAY_LINE_HEIGHT_RATIO = 1.2;
 
 const CJK_REGEX = /[぀-ヿ㐀-䶿一-鿿가-힣豈-﫿]/;

@@ -17,9 +17,12 @@ export interface TodayChecklistItem {
   isCompleted?: boolean;
   content: string;
   detail: string | null;
-  newsletterTitle: string;
-  childName: string;
+  newsletterTitle: string | null;
+  childName: string | null;
 }
+
+// The today endpoint sends these placeholders when the source title is unavailable.
+const MISSING_NEWSLETTER_TITLES = new Set(['(제목 없음)', '(삭제된 가정통신문)']);
 
 export const getTodayChecklists = async (signal?: AbortSignal): Promise<TodayChecklistItem[]> => {
   try {
@@ -28,7 +31,13 @@ export const getTodayChecklists = async (signal?: AbortSignal): Promise<TodayChe
       '/api/v1/checklists/today',
       { ...config, signal }
     );
-    return response.data.result.checklists ?? [];
+    return (response.data.result.checklists ?? []).map((item) => {
+      const title = item.newsletterTitle?.trim();
+      return {
+        ...item,
+        newsletterTitle: title && !MISSING_NEWSLETTER_TITLES.has(title) ? title : null,
+      };
+    });
   } catch (error) {
     throw wrapError(error);
   }

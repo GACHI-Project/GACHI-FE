@@ -13,8 +13,9 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { NewsletterApiError } from '../../src/api/newsletter';
+import { NewsletterApiError, type SourceType } from '../../src/api/newsletter';
 import Header from '../../src/components/common/Header';
+import PdfScanPreview from '../../src/components/scan/PdfScanPreview';
 import ScanHelpModal from '../../src/components/scan/ScanHelpModal';
 import ScanStepIndicator from '../../src/components/scan/ScanStepIndicator';
 import colors from '../../src/constants/colors';
@@ -34,11 +35,13 @@ const ScanLoadingScreen = () => {
     childName,
     childColor,
     childGrade,
+    sourceType,
     newsletterId: resumeNewsletterIdParam,
   } = useLocalSearchParams<
     ScanChildParams & {
       photoUri?: string;
       pages?: string;
+      sourceType?: SourceType;
       newsletterId?: string;
     }
   >();
@@ -47,6 +50,7 @@ const ScanLoadingScreen = () => {
     return photoUri ? [photoUri] : [];
   }, [pages, photoUri]);
   const displayUri = photoUris[0];
+  const isPdf = sourceType === 'PDF' || /\.pdf(?:[?#]|$)/i.test(displayUri ?? '');
   const resumeNewsletterId = resumeNewsletterIdParam ? Number(resumeNewsletterIdParam) : undefined;
 
   const insets = useSafeAreaInsets();
@@ -165,6 +169,19 @@ const ScanLoadingScreen = () => {
     statusIcon = <ActivityIndicator size="large" color={colors.primary[400]} />;
   }
 
+  let scanPreview: React.ReactNode = <View style={styles.imagePlaceholder} />;
+  if (displayUri) {
+    scanPreview = isPdf ? (
+      <PdfScanPreview
+        key={displayUri}
+        fileUri={displayUri}
+        accessibilityLabel={t('scan.preview.accessibilityPreview')}
+      />
+    ) : (
+      <Image source={{ uri: displayUri }} style={styles.image} resizeMode="cover" />
+    );
+  }
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={{ paddingBottom: insets.bottom + 16 }}>
       <Header title={t('scan.title')} onHelp={() => setHelpVisible(true)} />
@@ -188,11 +205,7 @@ const ScanLoadingScreen = () => {
         </Animated.View>
       ) : (
         <View style={[styles.imageWrapper, frameStyle]}>
-          {displayUri ? (
-            <Image source={{ uri: displayUri }} style={styles.image} resizeMode="cover" />
-          ) : (
-            <View style={styles.imagePlaceholder} />
-          )}
+          {scanPreview}
           <Animated.View style={[styles.scanLine, { transform: [{ translateY: scanLineY }] }]} />
         </View>
       )}

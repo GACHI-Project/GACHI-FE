@@ -847,7 +847,7 @@ test('background preview refresh preserves the opened form and reopening starts 
   });
 });
 
-const scanLoadingScreen = (r, query) => {
+const scanLoadingScreen = (r, query, routeParams = { photoUri: 'scan.jpg' }) => {
   const upload = queuedApi();
   const alerts = [];
   const mocks = screenMocks();
@@ -862,9 +862,10 @@ const scanLoadingScreen = (r, query) => {
         Alert: { alert: (...args) => alerts.push(args) },
       },
       '@expo/vector-icons': {},
-      'expo-router': { useLocalSearchParams: () => ({ photoUri: 'scan.jpg' }) },
+      'expo-router': { useLocalSearchParams: () => routeParams },
       '../../src/api/newsletter': { uploadNewsletter: upload.request, NewsletterApiError: Error },
       '../../src/components/common/Header': {},
+      '../../src/components/scan/PdfScanPreview': { default: 'PdfScanPreview' },
       '../../src/components/scan/ScanHelpModal': {},
       '../../src/components/scan/ScanStepIndicator': {},
       '../../src/constants/colors': { default: { primary: {}, text: {} } },
@@ -873,7 +874,7 @@ const scanLoadingScreen = (r, query) => {
       '../../src/hooks/scan/useNewsletterProcessingAnimation': { default: () => ({}) },
       '../../src/styles/scan/loading': { default: {} },
       '../../src/utils/newsletterPaused': {},
-      '../../src/utils/scanNavigation': {},
+      '../../src/utils/scanNavigation': { parsePagesParam: JSON.parse },
       '../../api/newsletter': { uploadNewsletter: upload.request },
       '../../observability/scan': { startScanMeasurement: () => () => false },
       '../../query/client': r.load('src/query/client.ts'),
@@ -905,6 +906,19 @@ const scanLoadingScreen = (r, query) => {
   runner.render();
   return { runner, upload, alerts };
 };
+
+test('PDF analysis previews the first page and uploads the original file', () => {
+  const r = setup();
+  const fileUri = 'file:///cache/newsletter.pdf';
+  const { runner, upload } = scanLoadingScreen(
+    r,
+    { data: { status: 'PROCESSING' } },
+    { pages: JSON.stringify([fileUri]), sourceType: 'PDF' }
+  );
+  assert.equal(findElement(runner.result, 'PdfScanPreview').props.fileUri, fileUri);
+  assert.deepEqual([...upload.calls[0].args[0]], [fileUri]);
+  runner.unmount();
+});
 
 test('analysis completion invalidates document results after the upload mutation has settled', async () => {
   const r = setup();

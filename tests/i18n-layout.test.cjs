@@ -89,6 +89,7 @@ const createViewer = (
     }
   };
   const react = {
+    memo: (component) => component,
     useState: (initial) => {
       const index = cursor;
       cursor += 1;
@@ -368,6 +369,11 @@ test('overlay font fitting reserves a line for every explicit line break', () =>
   assert.equal(estimateOverlayFontSize('a\nb\nc', 200, 30, 1), MIN_OVERLAY_FONT_SIZE);
 });
 
+test('overlay can fit two translated lines in a box that was too short at size 12', () => {
+  assert.equal(MIN_OVERLAY_FONT_SIZE, 10);
+  assert.equal(estimateOverlayFontSize('First line\nSecond line', 160, 26, 1), 10.5);
+});
+
 test('overlay geometry changes remount measured text and refit before painting', () => {
   const overlay = createViewer('en', 'src/components/scan/result/TranslationOverlay.tsx');
   overlay.render({
@@ -394,6 +400,105 @@ test('overlay geometry changes remount measured text and refit before painting',
     collect(overlay.tree, (node) => node.type === 'Text')[0].props.style[1].fontSize <
       initialFontSize
   );
+});
+
+test('today checklist API treats blank and legacy placeholder titles as unavailable', async () => {
+  const { signal } = new AbortController();
+  const checklists = [
+    { checklistId: 1, newsletterTitle: '  School notice  ', detail: 'Full detail' },
+    { checklistId: 2, newsletterTitle: '(제목 없음)' },
+    { checklistId: 3, newsletterTitle: '(삭제된 가정통신문)' },
+    { checklistId: 4, newsletterTitle: '  ' },
+    { checklistId: 5, newsletterTitle: null },
+  ];
+  const loadChecklist = createLoader({
+    axios: {},
+    '../auth/session': { getAuthRequestConfig: async () => ({}) },
+    './client': {
+      apiClient: {
+        get: async (url, config) => {
+          assert.equal(url, '/api/v1/checklists/today');
+          assert.equal(config.signal, signal);
+          return { data: { result: { checklists } } };
+        },
+      },
+    },
+  });
+  const { getTodayChecklists } = loadChecklist('src/api/checklist.ts');
+  const items = await getTodayChecklists(signal);
+  assert.deepEqual(
+    Array.from(items, (item) => item.newsletterTitle),
+    ['School notice', null, null, null, null]
+  );
+  assert.equal(items[0].detail, 'Full detail');
+});
+
+const homeTodoSamples = {
+  ko: ['현장체험학습 참가 동의서 제출하기', '현장체험학습 일정 및 참가 신청 안내'],
+  en: [
+    'Submit the permission form for the field trip',
+    'School field trip schedule and registration notice',
+  ],
+  zh: ['请提交校外实践活动参加同意书', '校外实践活动的日程与参加申请通知'],
+  vi: [
+    'Nộp phiếu đồng ý tham gia chuyến tham quan thực tế',
+    'Thông báo về lịch trình và cách đăng ký tham gia chuyến tham quan thực tế',
+  ],
+};
+
+Object.entries(homeTodoSamples).forEach(([language, [content, newsletterTitle]]) => {
+  test(`${language}: home todo keeps the preview compact and opens the full description separately`, () => {
+    const row = createViewer(language, 'src/components/home/TodoItem.tsx', {
+      '../common/ConfirmModal': { default: 'ConfirmModal' },
+    });
+    const toggles = [];
+    const item = {
+      checklistId: 1,
+      content,
+      detail: `${content}. `.repeat(8),
+      newsletterTitle,
+      childName: 'Child',
+    };
+    const textNodes = (tree) => collect(tree, (node) => node.type === 'Text');
+    row.render({ item, isChecked: true, onToggle: (...args) => toggles.push(args) });
+
+    const [checkbox, details] = collect(row.tree, (node) => node.type === 'TouchableOpacity');
+    assert.equal(checkbox.props.accessibilityRole, 'checkbox');
+    assert.equal(details.props.accessibilityRole, 'button');
+    assert.ok(!collect(details, (node) => node === checkbox).length);
+    const [task, child, document] = textNodes(details);
+    assert.equal(task.props.children, content);
+    assert.equal(task.props.numberOfLines, 2);
+    assert.equal(child.props.children, item.childName);
+    assert.equal(document.props.children, newsletterTitle);
+    assert.equal(document.props.numberOfLines, 1);
+    assert.equal(collect(details, (node) => node.props.name === 'document-text-outline').length, 1);
+    assert.ok(!textNodes(row.tree).some((node) => node.props.children === item.detail));
+
+    checkbox.props.onPress();
+    assert.deepEqual(toggles, [[1, true]]);
+    assert.equal(collect(row.tree, (node) => node.type === 'ConfirmModal').length, 0);
+    details.props.onPress();
+    row.render({ isPending: true });
+    const [modal] = collect(row.tree, (node) => node.type === 'ConfirmModal');
+    assert.equal(modal.props.title, content);
+    assert.equal(modal.props.description, item.detail);
+    assert.equal(modal.props.extraContent.props.children, newsletterTitle);
+    assert.equal(
+      collect(row.tree, (node) => node.props.accessibilityRole === 'checkbox')[0].props.disabled,
+      true
+    );
+    assert.deepEqual(toggles, [[1, true]]);
+
+    modal.props.onConfirm();
+    row.render({ item: { ...item, newsletterTitle: null } });
+    assert.equal(collect(row.tree, (node) => node.type === 'ConfirmModal').length, 0);
+    assert.equal(
+      collect(row.tree, (node) => node.props.name === 'document-text-outline').length,
+      0
+    );
+    assert.ok(textNodes(row.tree).some((node) => node.props.children === item.childName));
+  });
 });
 
 test('all required social terms and the enabled next action share the scrollable body', () => {

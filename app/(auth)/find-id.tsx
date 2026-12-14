@@ -1,177 +1,48 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import {
-  AuthApiError,
-  findLoginId as findLoginIdApi,
-  sendFindLoginIdCode as sendFindLoginIdCodeApi,
-} from '../../src/api/auth';
 import FormField from '../../src/components/auth/FormField';
 import { PrimaryButton } from '../../src/components/common/Button';
 import colors from '../../src/constants/colors';
 import fonts from '../../src/constants/fonts';
 import layout from '../../src/constants/layout';
-import { useApiMutation } from '../../src/query/hooks';
-
-type ValidationMsg = { text: string; state: 'success' | 'error' };
+import useAccountRecoveryVerification from '../../src/hooks/auth/useAccountRecoveryVerification';
 
 const FindIdScreen = () => {
-  const findLoginId = useApiMutation(findLoginIdApi, []);
-  const sendFindLoginIdCode = useApiMutation(sendFindLoginIdCodeApi, []);
   const { t } = useTranslation();
-
-  const [step, setStep] = useState<'form' | 'found'>('form');
-  const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
+  const {
+    email,
+    code,
+    codeSent,
+    emailVerified,
+    codeValidation,
+    sendErrorKey,
+    countdownLabel,
+    sending,
+    verifying,
+    canSend,
+    canVerify,
+    updateAccount,
+    updateCode,
+    send,
+    verify,
+    getVerifiedAccount,
+  } = useAccountRecoveryVerification('findId');
   const [foundId, setFoundId] = useState('');
-
-  const [codeSent, setCodeSent] = useState(false);
-  const [emailVerified, setEmailVerified] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [verifying, setVerifying] = useState(false);
-  const [countdown, setCountdown] = useState(0);
-  const [codeExpired, setCodeExpired] = useState(false);
-  const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const [emailMsg, setEmailMsg] = useState<ValidationMsg | null>(null);
-  const [codeMsg, setCodeMsg] = useState<ValidationMsg | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  useEffect(
-    () => () => {
-      if (countdownRef.current) clearInterval(countdownRef.current);
-    },
-    []
-  );
-
-  const formatCountdown = (seconds: number): string => {
-    const m = Math.floor(seconds / 60);
-    const s = seconds % 60;
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  };
-
-  const startCountdown = (seconds: number) => {
-    setCodeExpired(false);
-    setCountdown(seconds);
-    if (countdownRef.current) clearInterval(countdownRef.current);
-    let remaining = seconds;
-    countdownRef.current = setInterval(() => {
-      remaining -= 1;
-      setCountdown(remaining);
-      if (remaining <= 0) {
-        clearInterval(countdownRef.current!);
-        countdownRef.current = null;
-        setCodeExpired(true);
-      }
-    }, 1000);
-  };
-
-  const stopCountdown = () => {
-    if (countdownRef.current) {
-      clearInterval(countdownRef.current);
-      countdownRef.current = null;
-    }
-    setCountdown(0);
-  };
-
-  const handleSendCode = async () => {
-    if (!email || sending || countdown > 0) return;
-    setSending(true);
-    setEmailMsg(null);
-    setCodeMsg(null);
-    setErrorMsg(null);
-    setCode('');
-    setCodeSent(false);
-    setEmailVerified(false);
-    setCodeExpired(false);
-    setCountdown(0);
-    if (countdownRef.current) {
-      clearInterval(countdownRef.current);
-      countdownRef.current = null;
-    }
-    try {
-      const { codeTtlSeconds } = await sendFindLoginIdCode(email.trim().toLowerCase());
-      setCodeSent(true);
-      setEmailMsg({ text: t('auth.register.basic.error.codeSent'), state: 'success' });
-      startCountdown(codeTtlSeconds);
-    } catch (e) {
-      if (e instanceof AuthApiError && e.code === 'AUTH4041') {
-        setEmailMsg({ text: t('auth.findId.error.emailNotFound'), state: 'error' });
-      } else {
-        setEmailMsg({ text: t('auth.register.basic.error.sendError'), state: 'error' });
-      }
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const handleVerifyCode = async () => {
-    if (!code || verifying || emailVerified || codeExpired) return;
-    if (code.length !== 6 || !/^\d+$/.test(code)) {
-      setCodeMsg({ text: t('auth.register.basic.error.codeFormat'), state: 'error' });
-      return;
-    }
-    setVerifying(true);
-    setCodeMsg(null);
-    try {
-      const result = await findLoginId(email, code);
-      setFoundId(result.loginId);
-      setEmailVerified(true);
-      stopCountdown();
-      setCodeMsg({ text: t('auth.register.basic.error.emailVerified'), state: 'success' });
-    } catch (e) {
-      if (e instanceof AuthApiError) {
-        if (e.code === 'AUTH4221')
-          setCodeMsg({ text: t('auth.register.basic.error.codeWrong'), state: 'error' });
-        else if (e.code === 'AUTH4291')
-          setCodeMsg({ text: t('auth.register.basic.error.codeExpired'), state: 'error' });
-        else if (e.code === 'AUTH4292')
-          setCodeMsg({ text: t('auth.register.basic.error.codeExceeded'), state: 'error' });
-        else setCodeMsg({ text: t('auth.register.basic.error.verifyError'), state: 'error' });
-      } else {
-        setCodeMsg({ text: t('auth.register.basic.error.verifyError'), state: 'error' });
-      }
-    } finally {
-      setVerifying(false);
-    }
-  };
+  const emailMessageKey =
+    sendErrorKey ?? (codeSent ? 'auth.register.basic.error.codeSent' : undefined);
+  const emailErrorState = sendErrorKey ? 'error' : undefined;
 
   const handleFindId = () => {
-    if (!emailVerified || !foundId) return;
-    setStep('found');
+    const account = getVerifiedAccount();
+    if (account?.loginId) setFoundId(account.loginId);
   };
-
-  const resetFieldState = () => {
-    setEmailMsg(null);
-    setCodeMsg(null);
-    setErrorMsg(null);
-    setCode('');
-    setCodeSent(false);
-    setEmailVerified(false);
-    setCountdown(0);
-    setCodeExpired(false);
-    if (countdownRef.current) {
-      clearInterval(countdownRef.current);
-      countdownRef.current = null;
-    }
-  };
-
-  let sendButtonLabel = t('auth.findId.send');
-  if (sending) sendButtonLabel = t('auth.findId.sending');
-  else if (countdown > 0) sendButtonLabel = formatCountdown(countdown);
-
-  const codeValidationMsg = codeExpired
-    ? t('auth.register.basic.error.codeExpired')
-    : codeMsg?.text;
-  const codeValidationState: 'success' | 'error' | undefined = codeExpired
-    ? 'error'
-    : codeMsg?.state;
 
   return (
     <View style={styles.container}>
-      {step !== 'found' && (
+      {!foundId && (
         <TouchableOpacity
           style={styles.backButton}
           onPress={() => router.back()}
@@ -183,20 +54,18 @@ const FindIdScreen = () => {
       )}
 
       <ScrollView
-        contentContainerStyle={
-          step === 'found' ? styles.scrollContentCentered : styles.scrollContent
-        }
+        contentContainerStyle={foundId ? styles.scrollContentCentered : styles.scrollContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {step !== 'found' && (
+        {!foundId && (
           <View style={styles.titleSection}>
             <Text style={styles.title}>{t('auth.findId.title')}</Text>
             <Text style={styles.subtitle}>{t('auth.findId.subtitle')}</Text>
           </View>
         )}
 
-        {step === 'found' ? (
+        {foundId ? (
           <View style={styles.form}>
             <View style={styles.checkCircleWrap}>
               <View style={styles.checkCircle}>
@@ -233,40 +102,35 @@ const FindIdScreen = () => {
             <FormField
               label={t('auth.findId.email')}
               value={email}
-              onChangeText={(v) => {
-                setEmail(v);
-                resetFieldState();
-              }}
+              onChangeText={(value) => updateAccount('email', value)}
               keyboardType="email-address"
               rightButton={{
-                label: sendButtonLabel,
-                onPress: handleSendCode,
-                disabled: !email || sending || countdown > 0,
+                label: sending
+                  ? t('auth.findId.sending')
+                  : (countdownLabel ?? t('auth.findId.send')),
+                onPress: send,
+                disabled: !canSend,
               }}
-              validationMessage={emailMsg?.text}
-              validationState={emailMsg?.state}
+              validationMessage={emailMessageKey ? t(emailMessageKey) : undefined}
+              validationState={codeSent ? 'success' : emailErrorState}
             />
 
             {codeSent && (
               <FormField
                 label={t('auth.findId.code')}
                 value={code}
-                onChangeText={(v) => {
-                  setCode(v);
-                  setCodeMsg(null);
-                }}
+                onChangeText={updateCode}
+                editable={!emailVerified}
                 keyboardType="number-pad"
                 rightButton={{
                   label: verifying ? t('auth.findId.verifying') : t('auth.findId.confirm'),
-                  onPress: handleVerifyCode,
-                  disabled: !code || verifying || emailVerified || codeExpired,
+                  onPress: verify,
+                  disabled: !canVerify,
                 }}
-                validationMessage={codeValidationMsg}
-                validationState={codeValidationState}
+                validationMessage={codeValidation ? t(codeValidation.messageKey) : undefined}
+                validationState={codeValidation?.state}
               />
             )}
-
-            {errorMsg && <Text style={styles.errorText}>{errorMsg}</Text>}
 
             <PrimaryButton
               label={t('auth.findId.submit')}
@@ -384,12 +248,6 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontFamily: fonts.semiBold,
     color: colors.primary[500],
-  },
-  errorText: {
-    fontSize: 13,
-    fontFamily: fonts.medium,
-    color: colors.text.red,
-    textAlign: 'center',
   },
   linkText: {
     fontSize: 14,

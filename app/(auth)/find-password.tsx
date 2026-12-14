@@ -1,174 +1,41 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import {
-  AuthApiError,
-  sendFindPasswordCode as sendFindPasswordCodeApi,
-  verifyPasswordResetCode as verifyPasswordResetCodeApi,
-} from '../../src/api/auth';
 import FormField from '../../src/components/auth/FormField';
 import { PrimaryButton } from '../../src/components/common/Button';
 import colors from '../../src/constants/colors';
 import fonts from '../../src/constants/fonts';
 import layout from '../../src/constants/layout';
-import { useApiMutation } from '../../src/query/hooks';
-
-type ValidationMsg = { text: string; state: 'success' | 'error' };
+import useAccountRecoveryVerification from '../../src/hooks/auth/useAccountRecoveryVerification';
 
 const FindPasswordScreen = () => {
-  const verifyPasswordResetCode = useApiMutation(verifyPasswordResetCodeApi, []);
-  const sendFindPasswordCode = useApiMutation(sendFindPasswordCodeApi, []);
   const { t } = useTranslation();
-
-  const [loginId, setLoginId] = useState('');
-  const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
-
-  const [codeSent, setCodeSent] = useState(false);
-  const [emailVerified, setEmailVerified] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [verifying, setVerifying] = useState(false);
-  const [countdown, setCountdown] = useState(0);
-  const [codeExpired, setCodeExpired] = useState(false);
-  const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const [idMsg, setIdMsg] = useState<ValidationMsg | null>(null);
-  const [emailMsg, setEmailMsg] = useState<ValidationMsg | null>(null);
-  const [codeMsg, setCodeMsg] = useState<ValidationMsg | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  useEffect(
-    () => () => {
-      if (countdownRef.current) clearInterval(countdownRef.current);
-    },
-    []
-  );
-
-  const formatCountdown = (seconds: number): string => {
-    const m = Math.floor(seconds / 60);
-    const s = seconds % 60;
-    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  };
-
-  const startCountdown = (seconds: number) => {
-    setCodeExpired(false);
-    setCountdown(seconds);
-    if (countdownRef.current) clearInterval(countdownRef.current);
-    let remaining = seconds;
-    countdownRef.current = setInterval(() => {
-      remaining -= 1;
-      setCountdown(remaining);
-      if (remaining <= 0) {
-        clearInterval(countdownRef.current!);
-        countdownRef.current = null;
-        setCodeExpired(true);
-      }
-    }, 1000);
-  };
-
-  const handleSendCode = async () => {
-    if (!loginId || !email || sending || countdown > 0) return;
-    setSending(true);
-    setIdMsg(null);
-    setEmailMsg(null);
-    setCodeMsg(null);
-    setErrorMsg(null);
-    setCode('');
-    setCodeSent(false);
-    setEmailVerified(false);
-    setCodeExpired(false);
-    setCountdown(0);
-    if (countdownRef.current) {
-      clearInterval(countdownRef.current);
-      countdownRef.current = null;
-    }
-    try {
-      const { codeTtlSeconds } = await sendFindPasswordCode(loginId, email);
-      setCodeSent(true);
-      setIdMsg({ text: t('auth.findPassword.idFound'), state: 'success' });
-      setEmailMsg({ text: t('auth.register.basic.error.codeSent'), state: 'success' });
-      startCountdown(codeTtlSeconds);
-    } catch (e) {
-      if (e instanceof AuthApiError) {
-        setErrorMsg(t('auth.findPassword.error.generic'));
-      } else {
-        setErrorMsg(t('common.networkError'));
-      }
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const handleVerifyCode = async () => {
-    if (!code || verifying || emailVerified || codeExpired) return;
-    if (code.length !== 6 || !/^\d+$/.test(code)) {
-      setCodeMsg({ text: t('auth.register.basic.error.codeFormat'), state: 'error' });
-      return;
-    }
-    setVerifying(true);
-    setCodeMsg(null);
-    try {
-      await verifyPasswordResetCode(loginId, email, code);
-      setEmailVerified(true);
-      if (countdownRef.current) {
-        clearInterval(countdownRef.current);
-        countdownRef.current = null;
-      }
-      setCountdown(0);
-      setCodeMsg({ text: t('auth.register.basic.error.emailVerified'), state: 'success' });
-    } catch (e) {
-      if (e instanceof AuthApiError) {
-        if (e.code === 'AUTH4221')
-          setCodeMsg({ text: t('auth.register.basic.error.codeWrong'), state: 'error' });
-        else if (e.code === 'AUTH4291')
-          setCodeMsg({ text: t('auth.register.basic.error.codeExpired'), state: 'error' });
-        else if (e.code === 'AUTH4292')
-          setCodeMsg({ text: t('auth.register.basic.error.codeExceeded'), state: 'error' });
-        else setCodeMsg({ text: t('auth.register.basic.error.verifyError'), state: 'error' });
-      } else {
-        setCodeMsg({ text: t('auth.register.basic.error.verifyError'), state: 'error' });
-      }
-    } finally {
-      setVerifying(false);
-    }
-  };
+  const {
+    loginId,
+    email,
+    code,
+    codeSent,
+    emailVerified,
+    codeValidation,
+    sendErrorKey,
+    countdownLabel,
+    sending,
+    verifying,
+    canSend,
+    canVerify,
+    updateAccount,
+    updateCode,
+    send,
+    verify,
+    getVerifiedAccount,
+  } = useAccountRecoveryVerification('findPassword');
 
   const handleSubmit = () => {
-    if (!emailVerified) return;
-    router.push({
-      pathname: '/(auth)/reset-password',
-      params: { loginId, email: email.trim().toLowerCase() },
-    });
+    const account = getVerifiedAccount();
+    if (!account) return;
+    router.push({ pathname: '/(auth)/reset-password', params: account });
   };
-
-  const resetFieldState = () => {
-    setIdMsg(null);
-    setEmailMsg(null);
-    setCodeMsg(null);
-    setErrorMsg(null);
-    setCode('');
-    setCodeSent(false);
-    setEmailVerified(false);
-    setCountdown(0);
-    setCodeExpired(false);
-    if (countdownRef.current) {
-      clearInterval(countdownRef.current);
-      countdownRef.current = null;
-    }
-  };
-
-  let sendButtonLabel = t('auth.findPassword.send');
-  if (sending) sendButtonLabel = t('auth.findPassword.sending');
-  else if (countdown > 0) sendButtonLabel = formatCountdown(countdown);
-
-  const codeValidationMsg = codeExpired
-    ? t('auth.register.basic.error.codeExpired')
-    : codeMsg?.text;
-  const codeValidationState: 'success' | 'error' | undefined = codeExpired
-    ? 'error'
-    : codeMsg?.state;
 
   return (
     <View style={styles.container}>
@@ -195,53 +62,47 @@ const FindPasswordScreen = () => {
           <FormField
             label={t('auth.findPassword.id')}
             value={loginId}
-            onChangeText={(v) => {
-              setLoginId(v);
-              resetFieldState();
-            }}
-            validationMessage={idMsg?.text}
-            validationState={idMsg?.state}
+            onChangeText={(value) => updateAccount('loginId', value)}
+            validationMessage={codeSent ? t('auth.findPassword.idFound') : undefined}
+            validationState={codeSent ? 'success' : undefined}
           />
 
           <FormField
             label={t('auth.findPassword.email')}
             value={email}
-            onChangeText={(v) => {
-              setEmail(v);
-              resetFieldState();
-            }}
+            onChangeText={(value) => updateAccount('email', value)}
             keyboardType="email-address"
             rightButton={{
-              label: sendButtonLabel,
-              onPress: handleSendCode,
-              disabled: !loginId || !email || sending || countdown > 0,
+              label: sending
+                ? t('auth.findPassword.sending')
+                : (countdownLabel ?? t('auth.findPassword.send')),
+              onPress: send,
+              disabled: !canSend,
             }}
-            validationMessage={emailMsg?.text}
-            validationState={emailMsg?.state}
+            validationMessage={codeSent ? t('auth.register.basic.error.codeSent') : undefined}
+            validationState={codeSent ? 'success' : undefined}
           />
 
           {codeSent && (
             <FormField
               label={t('auth.findPassword.code')}
               value={code}
-              onChangeText={(v) => {
-                setCode(v);
-                setCodeMsg(null);
-              }}
+              onChangeText={updateCode}
+              editable={!emailVerified}
               keyboardType="number-pad"
               rightButton={{
                 label: verifying
                   ? t('auth.findPassword.verifying')
                   : t('auth.findPassword.confirm'),
-                onPress: handleVerifyCode,
-                disabled: !code || verifying || emailVerified || codeExpired,
+                onPress: verify,
+                disabled: !canVerify,
               }}
-              validationMessage={codeValidationMsg}
-              validationState={codeValidationState}
+              validationMessage={codeValidation ? t(codeValidation.messageKey) : undefined}
+              validationState={codeValidation?.state}
             />
           )}
 
-          {errorMsg && <Text style={styles.errorText}>{errorMsg}</Text>}
+          {sendErrorKey && <Text style={styles.errorText}>{t(sendErrorKey)}</Text>}
 
           <PrimaryButton
             label={t('auth.findPassword.submit')}

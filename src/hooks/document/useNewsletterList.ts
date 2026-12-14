@@ -1,8 +1,8 @@
 import { useIsFocused } from '@react-navigation/native';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useRef } from 'react';
-import { queryClient, resourceKey } from '../../query/client';
+import { useCallback, useEffect, useRef } from 'react';
+import { queryClient } from '../../query/client';
 import { useDebouncedValue, useSessionScope } from '../../query/hooks';
 import { newsletterListOptions } from '../../query/options';
 import { hasBlockingQueryError } from '../../query/state';
@@ -12,18 +12,12 @@ const useNewsletterList = (selectedChildName: string | undefined, searchQuery: s
   const focused = useIsFocused();
   const search = searchQuery.trim() || undefined;
   const debounced = useDebouncedValue(search, 500);
-  const queryKey = resourceKey(
-    scope.version,
-    scope.language,
-    'newsletters',
-    selectedChildName,
-    search
-  );
-  const keyHash = JSON.stringify(queryKey);
+  const options = newsletterListOptions(scope, selectedChildName, search);
+  const keyHash = JSON.stringify(options.queryKey);
   const enabled = scope.authenticated && search === debounced;
   const query = useInfiniteQuery(
     {
-      ...newsletterListOptions(scope, selectedChildName, search),
+      ...options,
       enabled,
       subscribed: focused,
     },
@@ -38,25 +32,48 @@ const useNewsletterList = (selectedChildName: string | undefined, searchQuery: s
         previousKey.current = keyHash;
         return;
       }
-      void queryClient.invalidateQueries({ queryKey: JSON.parse(keyHash), exact: true });
+      void queryClient.invalidateQueries(
+        { queryKey: JSON.parse(keyHash), exact: true },
+        { cancelRefetch: false }
+      );
     }, [keyHash])
   );
-  const loadMore = async () => {
-    if (!focused || !enabled || query.isFetching || !query.hasNextPage) return;
-    await query.fetchNextPage({ cancelRefetch: false });
-  };
+  const { data, error, fetchNextPage, fetchStatus, hasNextPage, isFetchNextPageError } = query;
+  const visibleNewsletters =
+    data?.pages.flatMap((page) =>
+      page.newsletters.filter((doc) => doc.title != null || doc.status === 'PAUSED')
+    ) ?? [];
+  const hasVisibleNewsletters = visibleNewsletters.length > 0;
+  const loadError = hasBlockingQueryError(query) || (!!error && !hasVisibleNewsletters);
+  const canLoadMore =
+    focused &&
+    enabled &&
+    fetchStatus === 'idle' &&
+    hasNextPage &&
+    !loadError &&
+    !isFetchNextPageError;
+  const loadMore = useCallback(async () => {
+    if (canLoadMore) await fetchNextPage({ cancelRefetch: false });
+  }, [canLoadMore, fetchNextPage]);
+
+  useEffect(() => {
+    if (data && !hasVisibleNewsletters) void loadMore();
+  }, [data, hasVisibleNewsletters, loadMore]);
+
   return {
-    newsletters: query.data?.pages.flatMap((page) => page.newsletters) ?? [],
-    totalCount: query.data?.pages.at(-1)?.totalCount ?? 0,
-    isLoading: search !== debounced || query.isLoading,
-    isLoadingMore: query.isFetchingNextPage,
-    error: query.error,
-    loadError: hasBlockingQueryError(query),
-    isWaiting: query.data === undefined && !query.error && query.fetchStatus === 'paused',
+    visibleNewsletters,
+    isEmpty: query.isSuccess && !hasVisibleNewsletters && !hasNextPage,
+    isLoading:
+      search !== debounced ||
+      (!hasVisibleNewsletters && (fetchStatus === 'fetching' || (hasNextPage && !error))),
+    isLoadingMore: hasVisibleNewsletters && query.isFetchingNextPage,
+    loadError,
+    refreshError: !!error && !loadError,
+    isWaiting: !hasVisibleNewsletters && fetchStatus === 'paused',
     retry: async () => {
-      if (!focused || !enabled) return;
-      if (query.isFetchNextPageError) await query.fetchNextPage({ cancelRefetch: false });
-      else await query.refetch();
+      if (!focused || !enabled || fetchStatus !== 'idle') return;
+      if (isFetchNextPageError) await fetchNextPage({ cancelRefetch: false });
+      else await query.refetch({ cancelRefetch: false });
     },
     loadMore,
   };

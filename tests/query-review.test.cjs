@@ -1,7 +1,7 @@
 /* eslint-env node */
 const assert = require('node:assert/strict');
 const { test, afterEach } = require('node:test');
-const { onlineManager, QueryObserver } = require('@tanstack/react-query');
+const { InfiniteQueryObserver, onlineManager, QueryObserver } = require('@tanstack/react-query');
 const { hookHarness, queuedApi } = require('./helpers/hookHarness.cjs');
 const { queryRuntime } = require('./helpers/queryRuntime.cjs');
 
@@ -620,6 +620,7 @@ test('manual document pagination respects authentication and pending search debo
     '@react-navigation/native': { useIsFocused: () => true },
     '@tanstack/react-query': {
       useInfiniteQuery: () => ({
+        fetchStatus: 'idle',
         hasNextPage: true,
         fetchNextPage: async () => {
           more += 1;
@@ -995,41 +996,321 @@ test('FAQ search retries the active failed term and isolates a superseded reques
   });
 });
 
+const documentScreen = (r, mocks, sourceFiles = []) =>
+  hookHarness(
+    'app/(tabs)/document.tsx',
+    (react, isFocused) => ({
+      ...ui(r),
+      'expo-router': { useRouter: () => ({}) },
+      '../../src/components/common/ChildFilterBar': { default: 'ChildFilterBar' },
+      '../../src/components/document/DocumentCard': { default: 'DocumentCard' },
+      '../../src/query/resources': { useChildrenQuery: () => ({ data: [] }) },
+      '../../src/utils/date': { formatShortDate: () => 'Nov 22' },
+      ...(typeof mocks === 'function' ? mocks(react, isFocused) : mocks),
+    }),
+    {},
+    'default',
+    sourceFiles
+  );
+
+const documentHasEmptyNotice = (tree) =>
+  elements(tree, 'Text').some((node) => node.props.children === 'document.empty');
+
+const scrollDocumentsToEnd = (tree) => {
+  elements(tree, 'ScrollView')[0].props.onScroll({
+    nativeEvent: {
+      layoutMeasurement: { height: 400 },
+      contentOffset: { y: 200 },
+      contentSize: { height: 600 },
+    },
+  });
+};
+
 ['initial', 'pagination', 'empty'].forEach((kind) => {
   test(`documents show the ${kind} state without confusing errors with an empty search`, () => {
     const r = setup();
     let retries = 0;
     const result = {
-      newsletters:
+      visibleNewsletters:
         kind === 'pagination'
           ? [{ newsletterId: 1, title: 'Notice', status: 'COMPLETED', createdAt: '2026-11-22' }]
           : [],
-      error: kind === 'empty' ? null : transient(),
+      isEmpty: kind === 'empty',
       loadError: kind === 'initial',
+      refreshError: kind === 'pagination',
       retry: async () => {
         retries += 1;
       },
     };
-    const runner = hookHarness('app/(tabs)/document.tsx', {
-      ...ui(r),
-      'expo-router': { useRouter: () => ({}) },
-      '../../src/components/common/ChildFilterBar': {},
-      '../../src/components/document/DocumentCard': { default: 'DocumentCard' },
+    const runner = documentScreen(r, {
       '../../src/hooks/document/useNewsletterList': { default: () => result },
-      '../../src/query/resources': { useChildrenQuery: () => ({ data: [] }) },
-      '../../src/utils/date': { formatShortDate: () => 'Nov 22' },
     });
     runner.render();
     assert.equal(elements(runner.result, 'DocumentCard').length, kind === 'pagination' ? 1 : 0);
-    const empty = elements(runner.result, 'Text').some(
-      (node) => node.props.children === 'document.empty'
-    );
-    assert.equal(empty, kind === 'empty');
+    assert.equal(documentHasEmptyNotice(runner.result), kind === 'empty');
     if (kind !== 'empty') {
       elements(runner.result, 'QueryNotice')[0].props.onRetry();
       assert.equal(retries, 1);
     }
     runner.unmount();
+  });
+});
+
+const newsletter = (newsletterId, title = null, status = 'PROCESSING') => ({
+  newsletterId,
+  title,
+  status,
+  createdAt: '2026-11-22',
+});
+
+const documentPaginationScreen = (r) => {
+  let debouncedSearch;
+  const runner = documentScreen(
+    r,
+    (react, isFocused) => ({
+      '@react-navigation/native': { useIsFocused: isFocused },
+      '@tanstack/react-query': {
+        useInfiniteQuery: (options, client) => {
+          const subscribed = options.subscribed !== false;
+          const defaults = client.defaultQueryOptions({
+            ...options,
+            _optimisticResults: subscribed ? 'optimistic' : undefined,
+          });
+          const [observer] = react.useState(() => new InfiniteQueryObserver(client, defaults));
+          const result = observer.getOptimisticResult(defaults);
+          react.useEffect(() => observer.setOptions(defaults), [observer, defaults]);
+          react.useSyncExternalStore(
+            react.useCallback(
+              (notify) => {
+                const unsubscribe = subscribed ? observer.subscribe(notify) : () => {};
+                observer.updateResult();
+                return unsubscribe;
+              },
+              [observer, subscribed]
+            ),
+            () => observer.getCurrentResult()
+          );
+          return result;
+        },
+      },
+      '../../query/client': r.load('src/query/client.ts'),
+      '../../query/hooks': {
+        useSessionScope: () => ({ ...r.scope(), authenticated: true }),
+        useDebouncedValue: () => debouncedSearch,
+      },
+      '../../query/options': r.load('src/query/options.ts'),
+      '../../query/state': r.load('src/query/state.ts'),
+    }),
+    ['src/hooks/document/useNewsletterList.ts']
+  );
+  runner.render();
+  return {
+    runner,
+    calls: r.calls.newsletters.calls,
+    settleSearch: (search) => {
+      debouncedSearch = search;
+      runner.render();
+    },
+    respond: async (index, newsletters, totalCount) => {
+      r.calls.newsletters.calls[index].resolve({ newsletters, totalCount });
+      await r.flush();
+      return runner.render();
+    },
+  };
+};
+
+test('documents load successive filtered pages without scrolling and stop at the first visible row', async () => {
+  const screen = documentPaginationScreen(setup());
+  const first = await screen.respond(0, [newsletter(1)], 5);
+  assert.equal(screen.calls[1]?.args[0].page, 1);
+  assert.equal(elements(first, 'ActivityIndicator').length, 1);
+  assert.equal(documentHasEmptyNotice(first), false);
+
+  await screen.respond(1, [newsletter(2)], 5);
+  assert.equal(screen.calls[2]?.args[0].page, 2);
+  const visible = await screen.respond(2, [newsletter(3, null, 'PAUSED')], 5);
+  assert.equal(elements(visible, 'DocumentCard')[0].props.item.status, 'PAUSED');
+  assert.equal(screen.calls.length, 3);
+
+  scrollDocumentsToEnd(visible);
+  scrollDocumentsToEnd(visible);
+  assert.equal(screen.calls.length, 4);
+  assert.equal(screen.calls[3].args[0].page, 3);
+  const appended = await screen.respond(
+    3,
+    [newsletter(4, 'Next notice', 'COMPLETED'), newsletter(5)],
+    5
+  );
+  assert.deepEqual(
+    elements(appended, 'DocumentCard').map((node) => node.props.item.id),
+    ['3', '4']
+  );
+  screen.runner.unmount();
+});
+
+test('documents show the empty state when the final page also contains only filtered rows', async () => {
+  const screen = documentPaginationScreen(setup());
+  await screen.respond(0, [newsletter(1)], 2);
+  const settled = await screen.respond(1, [newsletter(2)], 2);
+  assert.equal(documentHasEmptyNotice(settled), true);
+  assert.equal(screen.calls.length, 2);
+  screen.runner.unmount();
+});
+
+test('a failed automatic document page shows retry and resumes from the failed page', async () => {
+  const r = setup();
+  const screen = documentPaginationScreen(r);
+  await screen.respond(0, [newsletter(1)], 3);
+  screen.calls[1].reject(transient());
+  await r.flush();
+  const failed = screen.runner.render();
+  assert.equal(documentHasEmptyNotice(failed), false);
+  const [notice] = elements(failed, 'QueryNotice');
+  assert.equal(notice.props.retryTestID, 'document-load-retry');
+  assert.equal(screen.calls.length, 2);
+
+  notice.props.onRetry();
+  assert.equal(screen.calls[2]?.args[0].page, 1);
+  await screen.respond(2, [newsletter(2)], 3);
+  assert.equal(screen.calls[3]?.args[0].page, 2);
+  const recovered = await screen.respond(3, [newsletter(3, 'Notice', 'COMPLETED')], 3);
+  assert.equal(elements(recovered, 'DocumentCard')[0].props.item.title, 'Notice');
+  assert.equal(elements(recovered, 'QueryNotice').length, 0);
+  screen.runner.unmount();
+});
+
+test('a failed document refresh keeps scroll pagination available for cached visible rows', async () => {
+  const r = setup();
+  const screen = documentPaginationScreen(r);
+  await screen.respond(0, [newsletter(1, 'Cached notice', 'COMPLETED')], 2);
+
+  const refresh = r.client.invalidateQueries({ queryKey: r.key('newsletters') });
+  assert.equal(screen.calls[1]?.args[0].page, 0);
+  screen.calls[1].reject(transient());
+  await refresh;
+  const failed = screen.runner.render();
+  assert.equal(elements(failed, 'DocumentCard').length, 1);
+  assert.equal(elements(failed, 'QueryNotice')[0].props.message, 'common.refreshFailed');
+
+  scrollDocumentsToEnd(failed);
+  assert.equal(screen.calls[2]?.args[0].page, 1);
+  const more = await screen.respond(2, [newsletter(2, 'Next notice', 'COMPLETED')], 2);
+  assert.equal(elements(more, 'DocumentCard').length, 2);
+  screen.runner.unmount();
+});
+
+test('a failed scroll-driven document page waits for retry and requests the same page', async () => {
+  const r = setup();
+  const screen = documentPaginationScreen(r);
+  const visible = await screen.respond(0, [newsletter(1, 'Cached notice', 'COMPLETED')], 2);
+  scrollDocumentsToEnd(visible);
+  assert.equal(screen.calls[1]?.args[0].page, 1);
+  screen.calls[1].reject(transient());
+  await r.flush();
+
+  const failed = screen.runner.render();
+  scrollDocumentsToEnd(failed);
+  assert.equal(screen.calls.length, 2);
+  assert.equal(elements(failed, 'DocumentCard').length, 1);
+  elements(failed, 'QueryNotice')[0].props.onRetry();
+  assert.equal(screen.calls[2]?.args[0].page, 1);
+  await screen.respond(2, [newsletter(2, 'Next notice', 'COMPLETED')], 2);
+  screen.runner.unmount();
+});
+
+test('leaving the document tab cancels its page request when the last observer unsubscribes', async () => {
+  const r = setup();
+  const screen = documentPaginationScreen(r);
+  const visible = await screen.respond(0, [newsletter(1, 'Cached notice', 'COMPLETED')], 2);
+  scrollDocumentsToEnd(visible);
+  assert.equal(screen.calls[1]?.args[0].page, 1);
+  const pageSignal = screen.calls[1].args[1];
+
+  screen.runner.blur();
+  assert.equal(pageSignal.aborted, true);
+  scrollDocumentsToEnd(screen.runner.result);
+  assert.equal(screen.calls.length, 2);
+
+  screen.runner.focus();
+  assert.equal(screen.calls.length, 3);
+  assert.equal(screen.calls[2]?.args[0].page, 0);
+  const refreshed = await screen.respond(2, [newsletter(1, 'Refreshed notice', 'COMPLETED')], 2);
+  assert.equal(elements(refreshed, 'DocumentCard')[0].props.item.title, 'Refreshed notice');
+  screen.runner.unmount();
+});
+
+test('document focus invalidation reuses a page request kept active by another observer', async () => {
+  const r = setup();
+  const screen = documentPaginationScreen(r);
+  const visible = await screen.respond(0, [newsletter(1, 'Cached notice', 'COMPLETED')], 2);
+  const options = r.load('src/query/options.ts').newsletterListOptions(r.scope());
+  const otherView = r.observe({ ...options, refetchOnMount: false }, true);
+  const query = r.client.getQueryCache().find({ queryKey: options.queryKey });
+  scrollDocumentsToEnd(visible);
+  assert.equal(screen.calls[1]?.args[0].page, 1);
+  const pageSignal = screen.calls[1].args[1];
+  screen.runner.blur();
+  assert.equal(query.getObserversCount(), 1);
+  screen.runner.focus();
+  assert.equal(query.getObserversCount(), 2);
+  assert.equal(pageSignal.aborted, false);
+  assert.equal(screen.calls.length, 2);
+  const completed = await screen.respond(1, [newsletter(2, 'Next notice', 'COMPLETED')], 2);
+  assert.equal(elements(completed, 'DocumentCard').length, 2);
+  otherView.dispose();
+  screen.runner.unmount();
+});
+
+test('an offline automatic document page waits for the connection without showing an empty list', async () => {
+  const r = setup();
+  r.client.mount();
+  const screen = documentPaginationScreen(r);
+  onlineManager.setOnline(false);
+  await screen.respond(0, [newsletter(1)], 2);
+  const paused = screen.runner.render();
+  const [notice] = elements(paused, 'QueryNotice');
+  assert.equal(notice.props.message, 'common.waitingConnection');
+  assert.equal(documentHasEmptyNotice(paused), false);
+  assert.equal(screen.calls.length, 1);
+
+  onlineManager.setOnline(true);
+  await r.flush();
+  assert.equal(screen.calls[1]?.args[0].page, 1);
+  const visible = await screen.respond(1, [newsletter(2, 'Notice', 'COMPLETED')], 2);
+  assert.equal(elements(visible, 'DocumentCard').length, 1);
+  assert.equal(elements(visible, 'QueryNotice').length, 0);
+  screen.runner.unmount();
+});
+
+['search', 'child'].forEach((condition) => {
+  test(`automatic document pagination restarts at page zero after a ${condition} change`, async () => {
+    const screen = documentPaginationScreen(setup());
+    const first = await screen.respond(0, [newsletter(1)], 3);
+    assert.equal(screen.calls[1]?.args[0].page, 1);
+    const previousSignal = screen.calls[1].args[1];
+    if (condition === 'search') {
+      elements(first, 'TextInput')[0].props.onChangeText(' Notice ');
+      screen.runner.render();
+      assert.equal(screen.calls.length, 2);
+      screen.settleSearch('Notice');
+    } else {
+      elements(first, 'ChildFilterBar')[0].props.onSelect('Child');
+      screen.runner.render();
+    }
+    const expectedParams = {
+      childName: condition === 'child' ? 'Child' : undefined,
+      search: condition === 'search' ? 'Notice' : undefined,
+    };
+    assert.equal(previousSignal.aborted, true);
+    assert.deepEqual({ ...screen.calls[2].args[0] }, { ...expectedParams, page: 0 });
+
+    const pending = await screen.respond(1, [newsletter(2, 'Old result', 'COMPLETED')], 3);
+    assert.equal(elements(pending, 'DocumentCard').length, 0);
+    await screen.respond(2, [newsletter(3)], 2);
+    assert.deepEqual({ ...screen.calls[3].args[0] }, { ...expectedParams, page: 1 });
+    const visible = await screen.respond(3, [newsletter(4, 'Current result', 'COMPLETED')], 2);
+    assert.equal(elements(visible, 'DocumentCard')[0].props.item.title, 'Current result');
+    screen.runner.unmount();
   });
 });
 

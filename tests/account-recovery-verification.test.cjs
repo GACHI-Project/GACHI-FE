@@ -232,19 +232,108 @@ const setup = (mode) => {
     assert.equal(field('email').rightButton.label, '00:30');
     runner.focus();
     assert.equal(field('email').rightButton.label, '00:25');
-    const newVerify = press('code');
-    assert.equal(verify.calls.length, 2);
+    assert.equal(field('code').rightButton.disabled, true);
+    assert.equal(field('code').rightButton.label, key('verifying'));
+    const duplicate = field('code').rightButton.onPress();
+    assert.equal(verify.calls.length, 1);
+    await duplicate;
     verify.calls[0].reject(new AuthApiError('AUTH4221'));
     await oldVerify;
     await runner.flush();
     assert.equal(field('code').validationMessage, undefined);
-    assert.equal(field('code').rightButton.label, key('verifying'));
+    assert.equal(field('code').rightButton.label, key('confirm'));
     assert.equal(submit().disabled, true);
+    const newVerify = press('code');
+    assert.equal(verify.calls.length, 2);
     runner.unmount();
     verify.calls[1].resolve({ loginId: 'late-id' });
     await newVerify;
     advance(25);
     assert.equal(runner.postUnmountUpdates, 0);
+  });
+
+  test(`${mode}: a pending verification blocks resend after returning to an expired code`, async () => {
+    const { runner, send, verify, field, submit, change, press, sendCode, advance } = setup(mode);
+    await sendCode();
+    change('code', '123456');
+    const pending = press('code');
+    runner.blur();
+    advance(30);
+    runner.focus();
+    assert.equal(field('email').rightButton.disabled, true);
+    const resend = field('email').rightButton.onPress();
+    assert.equal(send.calls.length, 1);
+    await resend;
+
+    verify.calls[0].resolve({ loginId: 'old-id' });
+    await pending;
+    await runner.flush();
+    assert.equal(field('code').validationMessage, 'auth.register.basic.error.codeExpired');
+    assert.equal(submit().disabled, true);
+    await sendCode();
+    assert.equal(send.calls.length, 2);
+  });
+
+  test(`${mode}: verification that settles out of focus leaves no resend lock on return`, async () => {
+    const { runner, send, verify, field, submit, change, press, sendCode, advance } = setup(mode);
+    await sendCode();
+    change('code', '123456');
+    const pending = press('code');
+    runner.blur();
+    verify.calls[0].resolve({ loginId: 'old-id' });
+    await pending;
+    await runner.flush();
+    assert.equal(submit().disabled, true);
+    advance(30);
+    runner.focus();
+    assert.equal(field('code').validationMessage, 'auth.register.basic.error.codeExpired');
+    await sendCode();
+    assert.equal(send.calls.length, 2);
+  });
+
+  test(`${mode}: editing a pending code keeps confirmation and resend locked until it settles`, async () => {
+    const { runner, send, verify, field, submit, change, press, sendCode, advance } = setup(mode);
+    await sendCode();
+    change('code', '123456');
+    const pending = press('code');
+    change('code', '234567');
+    assert.equal(field('code').value, '234567');
+    assert.equal(field('code').rightButton.disabled, true);
+    const confirm = field('code').rightButton.onPress();
+    assert.equal(verify.calls.length, 1);
+    await confirm;
+
+    advance(30);
+    assert.equal(field('email').rightButton.disabled, true);
+    const resend = field('email').rightButton.onPress();
+    assert.equal(send.calls.length, 1);
+    await resend;
+
+    verify.calls[0].resolve({ loginId: 'old-id' });
+    await pending;
+    await runner.flush();
+    assert.equal(submit().disabled, true);
+    await sendCode();
+    assert.equal(send.calls.length, 2);
+  });
+
+  test(`${mode}: returning to earlier account input keeps its verification lock`, async () => {
+    const { runner, send, verify, field, change, press, sendCode } = setup(mode);
+    await sendCode();
+    change('code', '123456');
+    const pending = press('code');
+    const original = field(accountField).value;
+    change(accountField, newInput);
+    assert.equal(field('email').rightButton.disabled, false);
+    change(accountField, original);
+    assert.equal(field('email').rightButton.disabled, true);
+
+    verify.calls[0].reject(new AuthApiError('AUTH4221'));
+    await pending;
+    await runner.flush();
+    assert.equal(field('code'), undefined);
+    await sendCode();
+    assert.equal(send.calls.length, 2);
   });
 
   test(`${mode}: expiry allows resend and current verification completes the flow`, async () => {

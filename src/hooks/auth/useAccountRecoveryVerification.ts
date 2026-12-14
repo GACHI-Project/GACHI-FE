@@ -26,12 +26,15 @@ interface RecoveryState {
   account: Account;
   code: string;
   verification: Verification;
+  // Code edits and navigation can invalidate a response while its request is still in flight.
+  pendingVerificationAccounts: ReadonlySet<string>;
 }
 
 const initialState: RecoveryState = {
   account: { email: '', loginId: '' },
   code: '',
   verification: { status: 'idle' },
+  pendingVerificationAccounts: new Set<string>(),
 };
 
 const CODE_ERRORS: Partial<Record<string, string>> = {
@@ -71,6 +74,9 @@ const getSendErrorKey = (mode: RecoveryMode, error: unknown) => {
 const hasRequiredInput = (mode: RecoveryMode, { email, loginId }: Account) =>
   Boolean(email.trim() && (mode === 'findId' || loginId.trim()));
 
+const getAccountKey = (mode: RecoveryMode, { email, loginId }: Account) =>
+  JSON.stringify([email.trim().toLowerCase(), mode === 'findPassword' ? loginId : '']);
+
 const formatCountdown = (seconds: number) => {
   const minutes = Math.floor(seconds / 60);
   return `${String(minutes).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
@@ -89,7 +95,7 @@ const useAccountRecoveryVerification = (mode: RecoveryMode) => {
   // Event handlers and response guards need the current snapshot before React renders again.
   const commit = useCallback((next: RecoveryState) => {
     stateRef.current = next;
-    setState(next);
+    if (focused.current) setState(next);
   }, []);
 
   const stopTimer = useCallback(() => {
@@ -119,6 +125,8 @@ const useAccountRecoveryVerification = (mode: RecoveryMode) => {
         commit({ ...current, verification: { status: 'idle' } });
       } else if (verification.status === 'verifying') {
         commit({ ...current, verification: { status: 'sent', expiresAt: verification.expiresAt } });
+      } else {
+        commit(current);
       }
       syncCountdown('expiresAt' in verification ? verification.expiresAt : undefined);
       return () => {
@@ -129,9 +137,15 @@ const useAccountRecoveryVerification = (mode: RecoveryMode) => {
   );
 
   const updateAccount = (field: keyof Account, value: string) => {
-    const { account } = stateRef.current;
+    const { current } = stateRef;
+    const { account } = current;
     if (account[field] === value) return;
-    commit({ ...initialState, account: { ...account, [field]: value } });
+    commit({
+      ...current,
+      account: { ...account, [field]: value },
+      code: '',
+      verification: { status: 'idle' },
+    });
     syncCountdown();
   };
 
@@ -157,26 +171,31 @@ const useAccountRecoveryVerification = (mode: RecoveryMode) => {
   };
 
   const send = async () => {
-    const { account, verification } = stateRef.current;
-    if (!focused.current || !hasRequiredInput(mode, account) || 'requestId' in verification) {
+    const { current } = stateRef;
+    const { account, verification, pendingVerificationAccounts } = current;
+    if (
+      !focused.current ||
+      !hasRequiredInput(mode, account) ||
+      verification.status === 'sending' ||
+      pendingVerificationAccounts.has(getAccountKey(mode, account))
+    ) {
       return;
     }
     if (verification.status === 'sent' && verification.expiresAt > Date.now()) return;
 
     const requestId = nextRequestId();
-    commit({ account, code: '', verification: { status: 'sending', requestId } });
+    commit({ ...current, code: '', verification: { status: 'sending', requestId } });
     syncCountdown();
     try {
       const { codeTtlSeconds } = await sendCode(mode, account, requestId);
       if (!isCurrentRequest(requestId)) return;
       const expiresAt = Date.now() + codeTtlSeconds * 1000;
-      commit({ account, code: '', verification: { status: 'sent', expiresAt } });
+      commit({ ...stateRef.current, verification: { status: 'sent', expiresAt } });
       syncCountdown(expiresAt);
     } catch (error) {
       if (!isCurrentRequest(requestId)) return;
       commit({
-        account,
-        code: '',
+        ...stateRef.current,
         verification: { status: 'sendFailed', messageKey: getSendErrorKey(mode, error) },
       });
     }
@@ -184,11 +203,13 @@ const useAccountRecoveryVerification = (mode: RecoveryMode) => {
 
   const verify = async () => {
     const { current } = stateRef;
-    const { account, code, verification } = current;
+    const { account, code, verification, pendingVerificationAccounts } = current;
+    const accountKey = getAccountKey(mode, account);
     if (
       !focused.current ||
       !code ||
       verification.status !== 'sent' ||
+      pendingVerificationAccounts.has(accountKey) ||
       verification.expiresAt <= Date.now()
     ) {
       return;
@@ -207,24 +228,34 @@ const useAccountRecoveryVerification = (mode: RecoveryMode) => {
     }
 
     const requestId = nextRequestId();
-    commit({ ...current, verification: { status: 'verifying', expiresAt, requestId } });
+    commit({
+      ...current,
+      verification: { status: 'verifying', expiresAt, requestId },
+      pendingVerificationAccounts: new Set(pendingVerificationAccounts).add(accountKey),
+    });
+    let result: Verification;
     try {
       const { loginId } = await verifyCode(mode, account, code, requestId);
-      if (!isCurrentRequest(requestId)) return;
-      commit({ ...current, verification: { status: 'verified', loginId } });
-      syncCountdown();
+      result = { status: 'verified', loginId };
     } catch (error) {
-      if (!isCurrentRequest(requestId)) return;
       const errorKey = error instanceof AuthApiError ? CODE_ERRORS[error.code] : undefined;
-      commit({
-        ...current,
-        verification: {
-          status: 'sent',
-          expiresAt,
-          errorKey: errorKey ?? 'auth.register.basic.error.verifyError',
-        },
-      });
+      result = {
+        status: 'sent',
+        expiresAt,
+        errorKey: errorKey ?? 'auth.register.basic.error.verifyError',
+      };
     }
+
+    const { current: latest } = stateRef;
+    const remaining = new Set(latest.pendingVerificationAccounts);
+    remaining.delete(accountKey);
+    const isCurrent = isCurrentRequest(requestId);
+    commit({
+      ...latest,
+      verification: isCurrent ? result : latest.verification,
+      pendingVerificationAccounts: remaining,
+    });
+    if (isCurrent && result.status === 'verified') syncCountdown();
   };
 
   const getVerifiedAccount = () => {
@@ -233,19 +264,20 @@ const useAccountRecoveryVerification = (mode: RecoveryMode) => {
     return { email: account.email.trim().toLowerCase(), loginId: verification.loginId };
   };
 
-  const { account, code, verification } = state;
+  const { account, code, verification, pendingVerificationAccounts } = state;
   const sending = verification.status === 'sending';
+  const verifying = pendingVerificationAccounts.has(getAccountKey(mode, account));
   const emailVerified = verification.status === 'verified';
   const codeSent = 'expiresAt' in verification || emailVerified;
   const codeExpired = verification.status === 'sent' && countdown === 0;
-  let codeErrorKey: string | undefined;
-  if (codeExpired) codeErrorKey = 'auth.register.basic.error.codeExpired';
-  else if (verification.status === 'sent') codeErrorKey = verification.errorKey;
   let codeValidation: CodeValidation | undefined;
   if (emailVerified) {
     codeValidation = { messageKey: 'auth.register.basic.error.emailVerified', state: 'success' };
-  } else if (codeErrorKey) {
-    codeValidation = { messageKey: codeErrorKey, state: 'error' };
+  } else if (verification.status === 'sent' && !verifying) {
+    const messageKey = codeExpired
+      ? 'auth.register.basic.error.codeExpired'
+      : verification.errorKey;
+    if (messageKey) codeValidation = { messageKey, state: 'error' };
   }
 
   return {
@@ -257,9 +289,9 @@ const useAccountRecoveryVerification = (mode: RecoveryMode) => {
     sendErrorKey: verification.status === 'sendFailed' ? verification.messageKey : undefined,
     countdownLabel: countdown > 0 ? formatCountdown(countdown) : undefined,
     sending,
-    verifying: verification.status === 'verifying',
-    canSend: hasRequiredInput(mode, account) && !('requestId' in verification) && countdown === 0,
-    canVerify: verification.status === 'sent' && Boolean(code) && !codeExpired,
+    verifying,
+    canSend: hasRequiredInput(mode, account) && !sending && !verifying && countdown === 0,
+    canVerify: verification.status === 'sent' && Boolean(code) && !verifying && !codeExpired,
     updateAccount,
     updateCode,
     send,
